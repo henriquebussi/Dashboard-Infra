@@ -12,10 +12,18 @@ const collectionStatuses = new Map([
 ]);
 const optimizerStatuses = new Map([['ok', 'Operacional'], ['error', 'Erro']]);
 
-function CollectionDetails({ env, name }: { env: Environment; name: string }) {
-  const { data, ...result } = useAsyncPoll(
-    signal => fetchQdrantCollectionMetrics(env, name, signal), POLL_MS, [env, name],
+const demoCollections = {
+  'imagens-agricolas-demo': { points_count: 24100, indexed_vectors_count: 24000, segments_count: 4 },
+  'documentos-demo': { points_count: 4800, indexed_vectors_count: 4600, segments_count: 2 },
+};
+export const qdrantDemoNames = Object.keys(demoCollections);
+
+function CollectionDetails({ env, name, demo }: { env: Environment; name: string; demo: boolean }) {
+  const { data: liveData, ...result } = useAsyncPoll(
+    signal => fetchQdrantCollectionMetrics(env, name, signal), POLL_MS, [env, name], !demo,
   );
+  const fixture = demoCollections[name as keyof typeof demoCollections];
+  const data = demo ? { ...fixture, status: 'green', optimizer_status: 'ok' } : liveData;
   const rows = data ? [
     ['Estado da coleção', data.status && (collectionStatuses.get(data.status) ?? data.status)],
     ['Otimizador', data.optimizer_status && (optimizerStatuses.get(data.optimizer_status) ?? data.optimizer_status)],
@@ -26,8 +34,8 @@ function CollectionDetails({ env, name }: { env: Environment; name: string }) {
 
   return (
     <div className="mt-3 space-y-2">
-      <CollectionStatus {...result} hasData={Boolean(data)} observedAt={data?.observed_at}
-        detail={result.error?.message.replace(/^API \d+: /, '')} />
+      {!demo && <CollectionStatus {...result} hasData={Boolean(data)} observedAt={liveData?.observed_at}
+        detail={result.error?.message.replace(/^API \d+: /, '')} />}
       {data && (data.optimizer_status === 'error' || data.status === 'red') && (
         <p role="status" className="text-sm text-warning">
           Revise os logs do Qdrant e as operações de otimização da coleção antes de ajustar a indexação.
@@ -49,9 +57,10 @@ function CollectionDetails({ env, name }: { env: Environment; name: string }) {
   );
 }
 
-export function QdrantCard({ env, name, data, ...result }: {
+export function QdrantCard({ env, name, data, demo = false, ...result }: {
   env: Environment;
   name?: string;
+  demo?: boolean;
   data: QdrantCollections | null;
   error: Error | null;
   loading: boolean;
@@ -61,29 +70,30 @@ export function QdrantCard({ env, name, data, ...result }: {
   return (
     <section className="mb-4 rounded-lg border bg-card p-4">
       <h2 className="font-display text-lg font-bold">Qdrant</h2>
-      <p className="text-xs text-muted-foreground">Fonte · API REST do Qdrant · Atualização a cada 60 s</p>
+      <p className="text-xs text-muted-foreground">{demo ? 'Dados simulados de demonstração' : 'Fonte · API REST do Qdrant · Atualização a cada 60 s'}</p>
       <p className="mt-2 text-sm font-medium">
-        Coleções visíveis · {data ? number.format(data.collections) : '—'}
+        Coleções visíveis · {demo ? qdrantDemoNames.length : data ? number.format(data.collections) : '—'}
       </p>
-      <CollectionStatus {...result} hasData={Boolean(data)} observedAt={data?.observed_at}
-        detail={result.error?.message.replace(/^API \d+: /, '')} />
-      {name && <CollectionDetails key={name} env={env} name={name} />}
-      <Performance env={env} />
+      {!demo && <CollectionStatus {...result} hasData={Boolean(data)} observedAt={data?.observed_at}
+        detail={result.error?.message.replace(/^API \d+: /, '')} />}
+      {name && <CollectionDetails key={name} env={env} name={name} demo={demo} />}
+      <Performance env={env} demo={demo} />
     </section>
   );
 }
 
-function Performance({ env }: { env: Environment }) {
-  const { data, ...result } = useAsyncPoll(
-    signal => fetchQdrantPerformance(env, signal), POLL_MS, [env],
+function Performance({ env, demo }: { env: Environment; demo: boolean }) {
+  const { data: liveData, ...result } = useAsyncPoll(
+    signal => fetchQdrantPerformance(env, signal), POLL_MS, [env], !demo,
   );
+  const data = demo ? { responses: 12580, average_latency_ms: 12.4 } : liveData;
   return <section className="mt-5 space-y-2 border-t pt-4">
     <h3 className="font-semibold">Performance de buscas e consultas REST</h3>
     <p className="text-xs text-muted-foreground">
-      Fonte · Qdrant /metrics · Acumulado desde o início do processo no endpoint configurado
+      {demo ? 'Valores simulados de um processo Qdrant' : 'Fonte · Qdrant /metrics · Acumulado desde o início do processo no endpoint configurado'}
     </p>
-    <CollectionStatus {...result} hasData={Boolean(data)} observedAt={data?.observed_at}
-      detail={result.error?.message.replace(/^API \d+: /, '')} />
+    {!demo && <CollectionStatus {...result} hasData={Boolean(data)} observedAt={liveData?.observed_at}
+      detail={result.error?.message.replace(/^API \d+: /, '')} />}
     {data && <dl className="grid gap-3 rounded-lg border bg-muted p-4 sm:grid-cols-2">
       <div>
         <dt className="text-xs text-muted-foreground">Respostas REST</dt>

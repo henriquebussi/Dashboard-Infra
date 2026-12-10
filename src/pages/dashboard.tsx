@@ -12,7 +12,7 @@ import {
   sanitizeRealSections,
   serviceSection,
 } from '@/features/dashboard/dashboardScope';
-import { QdrantCard } from '@/features/dashboard/QdrantCard';
+import { QdrantCard, qdrantDemoNames } from '@/features/dashboard/QdrantCard';
 import { RecommendationsPanel } from '@/features/dashboard/RecommendationsPanel';
 import { assessRecommendations } from '@/features/dashboard/recommendations';
 import { ProjectTelemetry } from '@/features/dashboard/ProjectTelemetry';
@@ -131,7 +131,7 @@ function Dashboard() {
     stale: qdrantPoll.stale,
     refetch: qdrantPoll.refetch,
   };
-  const names = qdrant.data?.collection_names ?? [];
+  const names = realMode ? qdrant.data?.collection_names ?? [] : qdrantDemoNames;
   const selectedCollection = names.includes(collection) ? collection : names[0];
   function changeArea(area: string) {
     setService(ALL_SERVICES);
@@ -256,7 +256,7 @@ function Dashboard() {
   const scopedMetrics = areaSections.flatMap(section => section.metrics);
   const readings = scopedMetrics.filter(metric => metric.isLive && metric.available && metric.source !== 'estimated');
   const hasRealData = readings.length > 0;
-  const qdrantAssessment = !realMode ? 'Sem dados demonstrativos de Qdrant.'
+  const qdrantAssessment = !realMode ? 'Os indicadores do Qdrant nesta área são simulados.'
     : qdrant.data ? 'A consulta de coleções foi concluída. O resumo de disponibilidade não indica necessidade de revisão.'
     : 'Consultando a disponibilidade do Qdrant…';
   const overviewAssessment = realMode && overviewResult.loading && !overviewResult.data
@@ -419,7 +419,6 @@ function Dashboard() {
                   Na versão pública da Vercel, o acesso ao backend é bloqueado de propósito por segurança.
                 </p>
               </div>
-              <Button type="button" variant="outline" onClick={handleSignOut}>Voltar ao login</Button>
             </div>
           )}
           <section className="flex flex-col gap-3 pb-5 pt-7 sm:flex-row sm:items-end sm:justify-between md:pt-9">
@@ -471,7 +470,7 @@ function Dashboard() {
               realMode={realMode}
               area={activeSection}
               setEnvironment={value => { setSelection(null); setEnvironment(value); setCollection(''); }}
-              collectionScope={qdrantArea && realMode && names.length > 0 && (
+              collectionScope={qdrantArea && names.length > 0 && (
                 <label className="flex min-w-0 items-center gap-2 text-xs font-medium">Coleção
                   <select className="h-9 w-44 max-w-full truncate rounded-md border border-input bg-card px-2.5 focus-visible:outline-2 focus-visible:outline-ring" value={selectedCollection}
                     onChange={event => setCollection(event.target.value)}>
@@ -557,10 +556,10 @@ function Dashboard() {
               <div className="min-w-0 bg-card p-4">
                 <dt className="text-sm font-medium text-muted-foreground">Disponibilidade Qdrant</dt>
                 <dd role="status" className="mt-1 text-lg font-semibold">
-                  {!realMode ? 'Sem dados demonstrativos' : qdrant.error ? 'Leitura indisponível' : qdrant.data ? 'Acessível' : 'Consultando…'}
+                  {!realMode ? 'Demonstração' : qdrant.error ? 'Leitura indisponível' : qdrant.data ? 'Acessível' : 'Consultando…'}
                 </dd>
                 <dd className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  API REST do Qdrant
+                  {realMode ? 'API REST do Qdrant' : 'Dados simulados'}
                   {realMode && (qdrant.data || qdrant.error) && (
                     <CollectionStatus {...qdrant} hasData={Boolean(qdrant.data)} observedAt={qdrant.data?.observed_at} />
                   )}
@@ -588,9 +587,9 @@ function Dashboard() {
           <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_19rem]">
             <div className="min-w-0">
               <TabsContent value="qdrant" className="mt-0">
-                {realMode ? <div id="qdrant-evidence" tabIndex={-1}>
-                  <QdrantCard key={backendEnv} env={backendEnv} name={selectedCollection} {...qdrant} />
-                </div> : <p className="p-4">Sem dados demonstrativos de Qdrant.</p>}
+                <div id="qdrant-evidence" tabIndex={-1}>
+                  <QdrantCard key={backendEnv} env={backendEnv} name={selectedCollection} demo={!realMode} {...qdrant} />
+                </div>
               </TabsContent>
               {visibleSections.map((section) => (
                 <TabsContent key={section.id} value={section.id} className="mt-0">
