@@ -2,6 +2,10 @@ import { resources, type Environment, type Metric, type SectionData } from './mo
 
 export const ALL_SERVICES = 'Todos os serviços';
 
+function searchText(value: string) {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+}
+
 export const serviceSection: Record<string, string> = {
   'Cloud SQL': 'database',
   BigQuery: 'processing',
@@ -13,12 +17,12 @@ export const serviceSection: Record<string, string> = {
 };
 
 export function getScopedResources(environment: Environment, service: string, search: string) {
-  const term = search.trim().toLowerCase();
+  const term = searchText(search);
   return resources.filter(
     (resource) =>
       resource.env === environment &&
       (service === ALL_SERVICES || resource.service === service) &&
-      (!term || `${resource.name} ${resource.service} ${resource.region} ${resource.type}`.toLowerCase().includes(term)),
+      (!term || searchText(`${resource.name} ${resource.service} ${resource.region} ${resource.type}`).includes(term)),
   );
 }
 
@@ -79,12 +83,11 @@ export function sanitizeRealSections(input: SectionData[]): SectionData[] {
 
 export function getRealScopedSection(section: SectionData, service: string, search: string): SectionData | null {
   if (service !== ALL_SERVICES && serviceSection[service] !== section.id) return null;
-  const term = search.trim().toLowerCase();
+  const term = searchText(search);
   if (!term) return section;
 
   const metrics = section.metrics.filter((metric) =>
-    `${metric.label} ${metric.description} ${metric.resources.map((resource) => resource.name).join(' ')}`
-      .toLowerCase()
+    searchText(`${metric.label} ${metric.description} ${metric.resources.map(resource => resource.name).join(' ')}`)
       .includes(term),
   );
   return metrics.length > 0 ? { ...section, metrics } : null;

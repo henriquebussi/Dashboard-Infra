@@ -1,5 +1,4 @@
 import { HeaderActions } from '@/features/dashboard/HeaderActions';
-import { PerformanceReports } from '@/features/dashboard/PerformanceReports';
 import { CollectionStatus } from '@/features/dashboard/CollectionStatus';
 import { DataSourceBadge } from '@/features/dashboard/DataSourceBadge';
 import { ReadingsTable } from '@/features/dashboard/ReadingsTable';
@@ -119,7 +118,7 @@ function Dashboard() {
   const [service, setService] = useState(ALL_SERVICES);
   const [search, setSearch] = useState('');
   const [activeSection, setActiveSection] = useState('database');
-  const [selectedMetric, setSelectedMetric] = useState<Metric | null>(null);
+  const [selection, setSelection] = useState<{ sectionId: string; metricId: string; action?: string } | null>(null);
   const [dataMode, setDataMode] = useState<DataMode>(readInitialDataMode);
   const realMode = dataMode === 'real';
 
@@ -143,6 +142,7 @@ function Dashboard() {
   function changeArea(area: string) {
     setService(ALL_SERVICES);
     setSearch('');
+    setSelection(null);
     setActiveSection(area);
   }
   const overviewResult = useOverview(
@@ -296,6 +296,10 @@ function Dashboard() {
   } : undefined;
   const systemStatus = !realMode
     ? 'Modo demonstração'
+    : overviewResult.error
+      ? (overviewResult.data ? 'Dados desatualizados' : 'Falha na coleta')
+    : overviewResult.loading && !overviewResult.data
+      ? 'Consultando métricas…'
     : !hasRealData
       ? (telemetryStatus ? 'Sem amostras nesta área' : 'Sem amostras no período')
       : !overviewResult.data
@@ -307,7 +311,9 @@ function Dashboard() {
             : alertCount > 0
               ? 'Avisos ativos'
               : readings.length < scopedMetrics.length ? 'Dados parciais' : 'Sistemas normais no escopo';
-  const statusTone = !realMode ? 'critical'
+  const statusTone = !realMode ? 'normal'
+    : overviewResult.error ? (overviewResult.data ? 'warning' : 'critical')
+    : overviewResult.loading && !overviewResult.data ? 'normal'
     : !hasRealData ? (telemetryStatus ? 'warning' : 'critical')
     : !overviewResult.data ? 'warning'
     : gcpCircuitOpen || hasCriticalSignals ? 'critical'
@@ -328,6 +334,7 @@ function Dashboard() {
   }
 
   function handleDataModeChange(mode: DataMode) {
+    setSelection(null);
     setDataMode(mode);
     try {
       window.localStorage.setItem(DATA_MODE_KEY, mode);
@@ -336,21 +343,15 @@ function Dashboard() {
     }
   }
 
-  const selectedCategory = useMemo(() => {
-    if (!selectedMetric) return undefined;
-    if (active?.metrics.some(m => m.id === selectedMetric.id)) return active.id;
-    for (const s of sections) {
-      if (s.metrics.some((m) => m.id === selectedMetric.id)) {
-        return s.id;
-      }
-    }
-    return activeSection;
-  }, [selectedMetric, active, activeSection]);
-
+  const selectedCategory = selection?.sectionId;
+  const selectedSection = visibleSections.find(section => section.id === selectedCategory);
+  const currentMetric = selectedSection?.metrics.find(metric => metric.id === selection?.metricId);
+  const selectedMetric = currentMetric && selection?.action
+    ? { ...currentMetric, action: selection.action }
+    : currentMetric ?? null;
   const thresholdField = selectedCategory && selectedMetric
     ? METRIC_KEYS[selectedCategory]?.[selectedMetric.id] : undefined;
   const thresholdName = thresholdField ? `${selectedCategory}.${thresholdField}` : undefined;
-  const selectedSection = visibleSections.find(section => section.id === selectedCategory);
 
   return (
     <TooltipProvider delayDuration={250}>
@@ -374,11 +375,12 @@ function Dashboard() {
                 </div>
               </div>
             </div>
-            <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
+            <div className="relative flex w-full flex-wrap items-center justify-between gap-2 sm:static sm:w-auto sm:justify-end">
               <div
                 className="flex shrink-0 items-center rounded-md border border-border bg-background p-0.5"
                 data-testid="data-mode-toggle"
-                title="Alternar entre dados reais e demonstração"
+                role="group"
+                aria-label="Modo dos dados"
               >
                 <button
                   type="button"
@@ -400,7 +402,7 @@ function Dashboard() {
                     !realMode ? 'bg-danger/10 text-danger shadow-sm' : 'text-muted-foreground hover:bg-muted'
                   }`}
                 >
-                  Mock
+                  Demonstração
                 </button>
               </div>
               {!qdrantArea && <div className="hidden items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1.5 sm:flex">
@@ -411,7 +413,7 @@ function Dashboard() {
                 scope={(qdrantArea ? [environment, 'Qdrant', selectedCollection] : [environment, period, service]).concat(realMode ? 'Real' : 'Demonstração').filter(Boolean).join(' · ')}
                 onSelect={alert => {
                   changeArea(alert.sectionId);
-                  setSelectedMetric(alert);
+                  setSelection({ sectionId: alert.sectionId, metricId: alert.id });
                 }}
                 onSignOut={handleSignOut} />
               <Button
@@ -429,7 +431,8 @@ function Dashboard() {
           </div>
         </header>
 
-        <div id="dashboard-content" tabIndex={-1} className="mx-auto max-w-[1480px] px-4 pb-10 md:px-8">
+        <Tabs id="dashboard-content" tabIndex={-1} value={activeSection} onValueChange={changeArea}
+          activationMode="manual" className="mx-auto max-w-[1480px] px-4 pb-10 md:px-8">
           <section className="flex flex-col gap-5 pb-5 pt-7 md:flex-row md:items-end md:justify-between md:pt-8">
             <div>
               <div className="mb-2 flex items-center gap-2" data-testid="text-overview-environment">
@@ -438,7 +441,7 @@ function Dashboard() {
                   {environment}
                 </span>
               </div>
-              <h1 className="font-display text-[27px] font-extrabold leading-tight tracking-[-.055em] text-foreground md:text-[32px]">
+              <h1 className="font-display text-[27px] font-extrabold leading-tight tracking-tight text-foreground md:text-[32px]">
                 Visão geral da plataforma
               </h1>
               <p className="mt-1.5 max-w-[560px] text-sm leading-relaxed text-muted-foreground">
@@ -453,6 +456,29 @@ function Dashboard() {
               </div>
             </div>
           </section>
+
+          <div className="mb-3">
+            <TabsList
+              aria-label="Áreas de monitoramento"
+              data-testid="tabs-dashboard-sections"
+              className="h-auto w-full min-w-0 justify-start gap-1 overflow-x-auto rounded-lg border border-border bg-card p-1"
+            >
+              {[{ id: 'qdrant', title: 'Qdrant' }, ...sections].map((section) => {
+                const Icon = sectionIcons[section.id];
+                return (
+                  <TabsTrigger
+                    key={section.id}
+                    value={section.id}
+                    data-testid={`tab-${section.id}`}
+                    className="min-h-10 min-w-max appearance-none gap-2 rounded-none border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm font-semibold text-muted-foreground focus-visible:ring-inset shadow-none data-[state=active]:border-primary hover:bg-muted data-[state=active]:bg-accent data-[state=active]:text-primary data-[state=active]:shadow-none disabled:opacity-35 md:px-4"
+                  >
+                    <Icon aria-hidden="true" className="h-3.5 w-3.5" />
+                    {section.id === 'database' ? 'Cloud SQL' : section.title}
+                  </TabsTrigger>
+                );
+              })}
+            </TabsList>
+          </div>
 
           {realMode && !qdrantArea && (
             <div id="overview-collection" tabIndex={-1} className="mb-4 space-y-2 rounded-lg border bg-card px-4 py-3">
@@ -498,13 +524,13 @@ function Dashboard() {
           <div className="mb-4 rounded-xl border border-border bg-card">
             <FiltersBar
               period={period}
-              setPeriod={setPeriod}
+              setPeriod={value => { setSelection(null); setPeriod(value); }}
               bucket={bucket}
-              setBucket={setBucket}
+              setBucket={value => { setSelection(null); setBucket(value); }}
               environment={environment}
               realMode={realMode}
               area={activeSection}
-              setEnvironment={value => { setEnvironment(value); setCollection(''); }}
+              setEnvironment={value => { setSelection(null); setEnvironment(value); setCollection(''); }}
               collectionScope={qdrantArea && realMode && names.length > 0 && (
                 <label className="flex min-w-0 items-center gap-2 text-xs font-medium">Coleção
                   <select className="h-9 w-44 max-w-full truncate rounded-md border border-input bg-card px-2.5 focus-visible:outline-2 focus-visible:outline-ring" value={selectedCollection}
@@ -518,7 +544,6 @@ function Dashboard() {
               search={search}
               setSearch={setSearch}
             />
-            {!qdrantArea && <PerformanceReports />}
           </div>
 
           <RecommendationsPanel
@@ -528,7 +553,7 @@ function Dashboard() {
             emptyMessage={qdrantArea ? qdrantAssessment : overviewAssessment}
             stale={overviewCollectionFailed && overviewResult.stale}
             collectionIssue={assessmentIssue}
-            onSelect={({ metric, action }) => setSelectedMetric({ ...metric, action })}
+            onSelect={({ sectionId, metric, action }) => setSelection({ sectionId, metricId: metric.id, action })}
             onResetFilters={!qdrantArea && (service !== ALL_SERVICES || search.trim()) ? () => {
               setService(ALL_SERVICES);
               setSearch('');
@@ -653,26 +678,6 @@ function Dashboard() {
 
           <div className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_4px_20px_rgba(33,64,45,.035)]">
             <div className="px-4 pt-4 md:px-7">
-              <Tabs value={activeSection} onValueChange={changeArea}>
-                <TabsList
-                  data-testid="tabs-dashboard-sections"
-                  className="h-auto w-full justify-start gap-1 overflow-x-auto rounded-none border-b border-border bg-transparent p-0"
-                >
-                  {[{ id: 'qdrant', title: 'Qdrant' }, ...sections].map((section) => {
-                    const Icon = sectionIcons[section.id];
-                    return (
-                      <TabsTrigger
-                        key={section.id}
-                        value={section.id}
-                        data-testid={`tab-${section.id}`}
-                        className="mb-[-1px] min-w-max appearance-none gap-2 rounded-none border-0 border-b-2 border-transparent bg-transparent px-3 pb-3 pt-1 text-xs font-semibold text-muted-foreground focus-visible:ring-inset shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none disabled:opacity-35 md:px-4"
-                      >
-                        <Icon className="h-3.5 w-3.5" />
-                        {section.id === 'database' ? 'Cloud SQL' : section.title}
-                      </TabsTrigger>
-                    );
-                  })}
-                </TabsList>
                 {realMode && !qdrantArea && (
                   <ReadingsTable environment={environment} period={period} readings={readings}
                     metricCount={scopedMetrics.length} overviewResult={overviewResult} />
@@ -704,7 +709,7 @@ function Dashboard() {
                         )}
                       </div>
                       {section.id === active?.id && section.metrics.length > 0 &&
-                        <SectionExport section={section} {...exportProps} />}
+                        <SectionExport section={section} reportEnvironment={backendEnv} {...exportProps} />}
                     </div>
 
                     {section.metrics.length > 0 ? (
@@ -715,7 +720,7 @@ function Dashboard() {
                             metric={item}
                             period={period}
                             multiplier={environment === 'Produção' ? 1 : environment === 'Homologação' ? 0.64 : 0.37}
-                            onSelect={setSelectedMetric}
+                            onSelect={metric => setSelection({ sectionId: section.id, metricId: metric.id })}
                             dataSource={sourceForMetric(item)}
                             refreshFailed={realMode && overviewResult.stale && Boolean(overviewResult.error)}
                           />
@@ -737,13 +742,13 @@ function Dashboard() {
                           <div className="mb-2 flex items-start justify-between gap-3">
                             <div>
                               <h3 className="text-[12px] font-bold text-foreground">Atividade dos recursos</h3>
-                              <p className="mt-1 text-[10px] text-muted-foreground">
-                                {realMode
-                                  ? overviewChart?.series.length
-                                    ? `Métricas reais GCP · janela de ${period} (${overviewChart.labels.length} pontos)`
-                                    : 'Aguardando telemetria GCP para o serviço selecionado'
-                                  : `Sinal por hora · janela de ${period}`}
-                              </p>
+                              {currentSeries.length > 0 && (
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                  {realMode && overviewChart
+                                    ? `${overviewChart.labels.length} pontos · ${period}`
+                                    : `Dados de demonstração · ${period}`}
+                                </p>
+                              )}
                             </div>
                             <div className="flex flex-wrap justify-end gap-x-3 gap-y-1">
                               {currentSeries.map((line) => (
@@ -767,6 +772,13 @@ function Dashboard() {
                                 stacked={section.id === 'storage'}
                               />
                             )}
+                            {!currentSeries.length && (
+                              <p className="rounded-md bg-muted px-4 py-3 text-sm text-muted-foreground">
+                                {overviewResult.loading ? 'Consultando séries…'
+                                  : overviewResult.error ? 'Não foi possível carregar as séries.'
+                                  : 'Nenhuma série disponível para este período.'}
+                              </p>
+                            )}
                           </div>
                         </CardContent>
                       </Card>
@@ -774,7 +786,7 @@ function Dashboard() {
                   </TabsContent>
                 ))}
                 {!qdrantArea && !active && (
-                  <div className="flex min-h-[320px] flex-col items-center justify-center text-center">
+                  <TabsContent value={activeSection} className="flex min-h-48 flex-col items-center justify-center p-4 text-center">
                     <Sparkles className="h-6 w-6 text-muted-foreground" />
                     <h2 className="mt-4 text-sm font-semibold text-foreground">Nada neste escopo</h2>
                     <p className="mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground">
@@ -791,9 +803,8 @@ function Dashboard() {
                     >
                       Limpar serviço e busca
                     </Button>
-                  </div>
+                  </TabsContent>
                 )}
-              </Tabs>
             </div>
             {realMode && !qdrantArea && (
               <section aria-labelledby="diagnostics-heading" className="mt-5 border-t border-border pt-4">
@@ -826,8 +837,9 @@ function Dashboard() {
               </div>
             </div>}
           </div>
-        </div>
+        </Tabs>
         <DrilldownDialog
+          key={selectedMetric ? `${selectedCategory}:${selectedMetric.id}` : 'closed'}
           thresholdAction={thresholdName &&
             <MetricThresholdEditor key={thresholdName} metricName={thresholdName}
               unit={selectedMetric?.unit} onSaved={overviewResult.refetch} />}
@@ -838,7 +850,7 @@ function Dashboard() {
           environment={environment}
           period={period}
           realMode={realMode}
-          onClose={() => setSelectedMetric(null)}
+          onClose={() => setSelection(null)}
         />
       </main>
     </TooltipProvider>

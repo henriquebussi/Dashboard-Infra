@@ -37,6 +37,11 @@ def list_report_schedules(admin: UserRBACContext = Depends(require_role(UserRole
     return report_schedule.list_schedules()
 
 
+@router.get("/reports/schedules/delivery")
+def report_delivery_status(admin: UserRBACContext = Depends(require_role(UserRole.INFRA_ADMIN))):
+    return {"configured": report_schedule.smtp_configured()}
+
+
 @router.post("/reports/schedules", status_code=201)
 def create_report_schedule(config: ReportScheduleInput, admin: UserRBACContext = Depends(require_role(UserRole.INFRA_ADMIN))):
     if config.period == TimePeriod.CUSTOM:

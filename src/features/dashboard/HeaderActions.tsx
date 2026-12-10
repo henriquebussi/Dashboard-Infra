@@ -51,8 +51,8 @@ export function HeaderActions({user, initials, alerts, scope, onSelect, onSignOu
     return () => document.removeEventListener('pointerdown', closeOutside);
   }, [openPanel]);
 
-  const panel = 'absolute right-0 top-full z-50 mt-2 max-h-[65dvh] w-[min(22rem,calc(100vw-6rem))] overflow-auto rounded-lg border border-border bg-card p-4 shadow-lg';
-  return <div ref={actions} className="relative flex items-center gap-2.5" onKeyDown={event => {
+  const panel = 'absolute right-0 top-full z-50 mt-2 max-h-[65dvh] w-[min(22rem,100%)] overflow-auto overscroll-contain sm:w-[22rem] rounded-lg border border-border bg-card p-4 shadow-lg';
+  return <div ref={actions} className="flex items-center gap-2.5 sm:relative" onKeyDown={event => {
     if (event.key !== 'Escape' || !openPanel) return;
     actions.current?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.focus();
     setOpenPanel(null);

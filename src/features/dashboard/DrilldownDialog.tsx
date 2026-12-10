@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   BrainCircuit,
   CircleAlert,
@@ -15,6 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { CollectionStatus } from './CollectionStatus';
 import { SourceBadge } from './SourceDot';
 import type { Environment, Metric, Period } from './mock-data';
 import {
@@ -87,20 +88,24 @@ export function DrilldownDialog({
   exportAction,
   onClose,
 }: Props) {
+  const returnFocus = useRef<HTMLElement | null>(null);
   const [activeTab, setActiveTab] = useState<string>('resources');
 
   const backendEnv = envToBackend(environment);
   const hours = periodToHours(period);
 
-  const isDatabase = category === 'database' || (metric?.id ? ['qps', 'connections', 'locks', 'slow-queries', 'response-time', 'replication'].includes(metric.id) : false);
-  const isTokens = category === 'tokens' || (metric?.id ? ['tokens-day', 'model-cost', 'error-rate', 'rate-limits'].includes(metric.id) : false);
-  const isSla = category === 'sla' || (metric?.id ? ['availability', 'errors', 'peak', 'growth'].includes(metric.id) : false);
+  const showLiveDetails = Boolean(metric) && realMode;
+  const isDatabase = realMode && category === 'database';
+  const isTokens = realMode && category === 'tokens';
+  const isSla = realMode && category === 'sla';
 
-  // Queries for drill-down panels
-  const gcpResourcesResult = useGcpResources({ env: backendEnv }, Boolean(metric) && realMode);
-  const slowQueriesResult = useSlowQueries(backendEnv, { hours, thresholdMs: 500 }, Boolean(metric) && realMode && isDatabase);
-  const tokenUsageResult = useTokenUsage(backendEnv, hours, 120, Boolean(metric) && realMode && isTokens);
-  const gcpErrorsResult = useGcpErrors(backendEnv, { hours, maxEntries: 50 }, Boolean(metric) && realMode && isSla);
+  const gcpResourcesResult = useGcpResources({ env: backendEnv }, showLiveDetails && activeTab === 'resources');
+  const slowQueriesResult = useSlowQueries(backendEnv, { hours, thresholdMs: 500 },
+    showLiveDetails && isDatabase && activeTab === 'slow_queries');
+  const tokenUsageResult = useTokenUsage(backendEnv, hours, 120,
+    showLiveDetails && isTokens && activeTab === 'token_usage');
+  const gcpErrorsResult = useGcpErrors(backendEnv, { hours, maxEntries: 50 },
+    showLiveDetails && isSla && activeTab === 'error_logs');
 
   if (!metric) return null;
 
@@ -110,7 +115,16 @@ export function DrilldownDialog({
 
   return (
     <Dialog open={Boolean(metric)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent data-testid="dialog-metric-detail" className="max-h-[92dvh] overflow-y-auto rounded-xl border-border bg-card text-card-foreground p-0 sm:max-w-[760px]">
+      <DialogContent data-testid="dialog-metric-detail"
+        className="max-h-[92dvh] min-w-0 overflow-x-hidden rounded-xl border-border bg-card p-0 text-card-foreground sm:max-w-[760px]"
+        onOpenAutoFocus={() => {
+          returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }}
+        onCloseAutoFocus={event => {
+          if (!returnFocus.current?.isConnected) return;
+          event.preventDefault();
+          returnFocus.current.focus();
+        }}>
         {/* Header */}
         <div className="border-b border-border bg-card px-6 pb-5 pt-6">
           <DialogHeader>
@@ -171,8 +185,8 @@ export function DrilldownDialog({
 
         {/* Navigation Tabs */}
         <div className="px-6 pt-4">
-          <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="h-9 w-full justify-start overflow-x-auto rounded-md border border-border bg-muted p-0.5">
+          <Tabs value={activeTab} onValueChange={setActiveTab} activationMode="manual">
+            <TabsList aria-label="Detalhes da métrica" className="h-10 w-full justify-start overflow-x-auto rounded-md border border-border bg-muted p-0.5">
               <TabsTrigger value="resources" className="gap-1.5 text-xs font-semibold data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm">
                 <Layers className="h-3.5 w-3.5" />
                 Recursos
@@ -290,15 +304,14 @@ export function DrilldownDialog({
                   </span>
                 </div>
 
-                {slowQueriesResult.loading ? (
-                  <div className="py-8 text-center text-xs text-muted-foreground">Carregando logs do Cloud SQL…</div>
-                ) : slowQueriesResult.error ? (
-                  <div className="rounded-lg border border-danger/30 bg-danger/10 p-4 text-xs text-danger">
-                    <div className="font-semibold">Não foi possível carregar consultas lentas</div>
-                    <div className="mt-1 text-[11px]">{slowQueriesResult.error.message}</div>
+                {(slowQueriesResult.loading || slowQueriesResult.stale || slowQueriesResult.error) && (
+                  <div className="mb-3">
+                    <CollectionStatus {...slowQueriesResult} hasData={Boolean(slowQueriesResult.data)} detail={slowQueriesResult.error?.message} />
                   </div>
-                ) : slowQueriesResult.data && slowQueriesResult.data.entries.length > 0 ? (
-                  <div className="max-h-[320px] overflow-y-auto rounded-lg border border-border">
+                )}
+                {slowQueriesResult.data && slowQueriesResult.data.entries.length > 0 ? (
+                  <div tabIndex={0} role="region" aria-label="Registros do período"
+                    className="max-h-[320px] overflow-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-primary">
                     <table className="w-full text-left text-xs">
                       <thead className="sticky top-0 border-b border-border bg-card text-[10px] uppercase tracking-wider text-muted-foreground">
                         <tr>
@@ -328,7 +341,7 @@ export function DrilldownDialog({
                       </tbody>
                     </table>
                   </div>
-                ) : (
+                ) : slowQueriesResult.data && (
                   <div className="rounded-lg border border-dashed border-border bg-card p-6 text-center text-xs text-muted-foreground">
                     Nenhuma consulta lenta identificada nos logs do Cloud SQL na janela selecionada ({period}).
                   </div>
@@ -355,15 +368,14 @@ export function DrilldownDialog({
                   </span>
                 </div>
 
-                {tokenUsageResult.loading ? (
-                  <div className="py-8 text-center text-xs text-muted-foreground">Carregando telemetria de tokens…</div>
-                ) : tokenUsageResult.error ? (
-                  <div className="rounded-lg border border-danger/30 bg-danger/10 p-4 text-xs text-danger">
-                    <div className="font-semibold">Erro ao recuperar logs de tokens</div>
-                    <div className="mt-1 text-[11px]">{tokenUsageResult.error.message}</div>
+                {(tokenUsageResult.loading || tokenUsageResult.stale || tokenUsageResult.error) && (
+                  <div className="mb-3">
+                    <CollectionStatus {...tokenUsageResult} hasData={Boolean(tokenUsageResult.data)} detail={tokenUsageResult.error?.message} />
                   </div>
-                ) : tokenUsageResult.data && tokenUsageResult.data.entries.length > 0 ? (
-                  <div className="max-h-[320px] overflow-y-auto rounded-lg border border-border">
+                )}
+                {tokenUsageResult.data && tokenUsageResult.data.entries.length > 0 ? (
+                  <div tabIndex={0} role="region" aria-label="Registros do período"
+                    className="max-h-[320px] overflow-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-primary">
                     <table className="w-full text-left text-xs">
                       <thead className="sticky top-0 border-b border-border bg-card text-[10px] uppercase tracking-wider text-muted-foreground">
                         <tr>
@@ -395,7 +407,7 @@ export function DrilldownDialog({
                       </tbody>
                     </table>
                   </div>
-                ) : (
+                ) : tokenUsageResult.data && (
                   <div className="rounded-lg border border-dashed border-border bg-card p-6 text-center text-xs text-muted-foreground">
                     Nenhum evento detalhado de tokens encontrado no Cloud Logging para este período.
                   </div>
@@ -422,14 +434,12 @@ export function DrilldownDialog({
                   </span>
                 </div>
 
-                {gcpErrorsResult.loading ? (
-                  <div className="py-8 text-center text-xs text-muted-foreground">Buscando logs de erro no Cloud Logging…</div>
-                ) : gcpErrorsResult.error ? (
-                  <div className="rounded-lg border border-danger/30 bg-danger/10 p-4 text-xs text-danger">
-                    <div className="font-semibold">Erro ao consultar Cloud Logging</div>
-                    <div className="mt-1 text-[11px]">{gcpErrorsResult.error.message}</div>
+                {(gcpErrorsResult.loading || gcpErrorsResult.stale || gcpErrorsResult.error) && (
+                  <div className="mb-3">
+                    <CollectionStatus {...gcpErrorsResult} hasData={Boolean(gcpErrorsResult.data)} detail={gcpErrorsResult.error?.message} />
                   </div>
-                ) : gcpErrorsResult.data && gcpErrorsResult.data.entries.length > 0 ? (
+                )}
+                {gcpErrorsResult.data && gcpErrorsResult.data.entries.length > 0 ? (
                   <div className="max-h-[320px] overflow-y-auto rounded-lg border border-border">
                     <div className="divide-y divide-border">
                       {gcpErrorsResult.data.entries.map((entry, idx) => (
@@ -454,7 +464,7 @@ export function DrilldownDialog({
                       ))}
                     </div>
                   </div>
-                ) : (
+                ) : gcpErrorsResult.data && (
                   <div className="rounded-lg border border-dashed border-border bg-card p-6 text-center text-xs text-muted-foreground">
                     Nenhum log com severidade ERROR ou superior registrado nesta janela ({period}).
                   </div>

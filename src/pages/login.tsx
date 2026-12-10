@@ -4,7 +4,6 @@ import { Redirect, useLocation } from 'wouter';
 import {
   ArrowRight,
   BarChart3,
-  CheckCircle2,
   Eye,
   EyeOff,
   Leaf,
@@ -133,9 +132,9 @@ export default function Login() {
             <Sparkles className="h-3 w-3" />
             Projeto CCD-SB100 · FAPESP
           </div>
-          <h1 className="font-display text-[38px] font-extrabold leading-[1.06] tracking-[-.055em] xl:text-[44px]">
+          <p className="font-display text-[38px] font-extrabold leading-[1.06] tracking-tight xl:text-[44px]">
             Dados e IA a serviço da agricultura.
-          </h1>
+          </p>
           <p className="mt-4 max-w-[420px] text-[14px] leading-relaxed text-white/62">
             Dashboard DevOps do Projeto CCD-SB100, uma iniciativa de pesquisa
             em agricultura com inteligência artificial apoiada pela FAPESP.
@@ -161,11 +160,6 @@ export default function Login() {
         </div>
 
         <div className="relative flex items-center gap-5 border-t border-white/10 pt-5 text-[11px] text-white/75">
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300/80" />
-            99,96% de disponibilidade
-          </span>
-          <span className="h-3 w-px bg-white/15" />
           <span className="inline-flex items-center gap-1.5">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-300/80" />
             Monitoramento contínuo
@@ -204,9 +198,9 @@ export default function Login() {
               <div className="font-mono text-[10px] font-medium uppercase tracking-[.17em] text-muted-foreground">
                 Acesso ao dashboard
               </div>
-              <h2 className="mt-2 font-display text-[28px] font-extrabold leading-tight tracking-[-.05em] text-foreground sm:text-[31px]">
-                Bem-vindo de volta
-              </h2>
+              <h1 className="mt-2 font-display text-[28px] font-extrabold leading-tight tracking-tight text-foreground sm:text-[31px]">
+                Entrar no dashboard
+              </h1>
               <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
                 Entre para acessar o dashboard do Projeto CCD-SB100.
               </p>
@@ -224,8 +218,10 @@ export default function Login() {
                   <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <input
                     id="email"
+                    name="email"
+                    spellCheck={false}
                     type="email"
-                    autoComplete="email"
+                    autoComplete="username"
                     value={email}
                     onChange={(event) => {
                       setEmail(event.target.value);
@@ -249,6 +245,7 @@ export default function Login() {
                   <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <input
                     id="password"
+                    name="password"
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="current-password"
                     value={password}
@@ -293,7 +290,7 @@ export default function Login() {
               >
                 {submitting === 'manual' ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
                     Entrando…
                   </>
                 ) : (

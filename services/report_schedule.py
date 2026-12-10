@@ -106,10 +106,23 @@ def finish(ident, config, error=None):
             db.execute("INSERT INTO audit VALUES (?)", (entry.model_dump_json(),))
 
 
+def smtp_configured():
+    try:
+        port = int(os.getenv("REPORT_SMTP_PORT", "587"))
+    except ValueError:
+        return False
+    return (
+        bool(os.getenv("REPORT_SMTP_HOST", "").strip())
+        and bool(os.getenv("REPORT_SMTP_FROM", "").strip())
+        and 1 <= port <= 65535
+        and (not os.getenv("REPORT_SMTP_USER") or bool(os.getenv("REPORT_SMTP_PASSWORD")))
+    )
+
+
 def send_email(recipient, content, media_type, filename):
-    host = os.environ["REPORT_SMTP_HOST"]
+    host = os.environ["REPORT_SMTP_HOST"].strip()
     port = int(os.getenv("REPORT_SMTP_PORT", "587"))
-    sender = os.environ["REPORT_SMTP_FROM"]
+    sender = os.environ["REPORT_SMTP_FROM"].strip()
     message = EmailMessage()
     message["From"] = sender
     message["To"] = recipient
@@ -127,7 +140,7 @@ def send_email(recipient, content, media_type, filename):
 
 async def run_due(app):
     while True:
-        claimed = await asyncio.to_thread(claim_due)
+        claimed = await asyncio.to_thread(claim_due) if smtp_configured() else None
         if claimed:
             ident, config = claimed
             try:
@@ -136,7 +149,7 @@ async def run_due(app):
                     raise RuntimeError("Integração GCP indisponível")
                 filters = DashboardFilterParams(period=config["period"], env=config["environment"])
                 payload = await service.get_overview_payload(filters)
-                if payload.data_source != "gcp":
+                if payload.data_source not in ("gcp", "cache"):
                     raise RuntimeError("Dados reais indisponíveis")
                 content, media_type, filename = export_metrics_report(payload, config["format"])
                 await asyncio.to_thread(send_email, config["recipient"], content, media_type, filename)

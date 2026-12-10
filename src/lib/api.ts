@@ -535,8 +535,12 @@ export type ReportSchedule = {
 
 export type ReportScheduleInput = Pick<ReportSchedule, 'recipient' | 'frequency' | 'environment' | 'period' | 'format'>;
 
-export function listReportSchedules() {
-  return apiFetch<ReportSchedule[]>('/reports/schedules');
+export function listReportSchedules(signal?: AbortSignal) {
+  return apiFetch<ReportSchedule[]>('/reports/schedules', { signal });
+}
+
+export function getReportDeliveryStatus() {
+  return apiFetch<{ configured: boolean }>('/reports/schedules/delivery');
 }
 
 export function createReportSchedule(config: ReportScheduleInput) {

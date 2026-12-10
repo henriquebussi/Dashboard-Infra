@@ -1,5 +1,9 @@
+import asyncio
 from datetime import datetime, timezone
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -59,3 +63,64 @@ def test_report_download_requires_admin(monkeypatch, tmp_path):
     path = "/api/v1/reports/download?environment=PROD&period=7d&format=pdf"
     assert client.get(path, auth=("viewer@dashboard", "123")).status_code == 403
     assert client.get(path, auth=("admin@dashboard", "123")).status_code == 503
+
+
+def test_delivery_status_requires_admin_and_reports_missing_configuration(monkeypatch):
+    monkeypatch.delenv("REPORT_SMTP_HOST", raising=False)
+    client = TestClient(app)
+    path = "/api/v1/reports/schedules/delivery"
+    assert client.get(path, auth=("viewer@dashboard", "123")).status_code == 403
+    assert client.get(path, auth=("admin@dashboard", "123")).json() == {"configured": False}
+    monkeypatch.setenv("REPORT_SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("REPORT_SMTP_FROM", "sender@example.com")
+    monkeypatch.delenv("REPORT_SMTP_USER", raising=False)
+    assert client.get(path, auth=("admin@dashboard", "123")).json() == {"configured": True}
+
+
+@pytest.mark.parametrize(("frequency", "expected"), [
+    ("daily", datetime(2026, 12, 11, 12, tzinfo=timezone.utc)),
+    ("weekly", datetime(2026, 12, 17, 12, tzinfo=timezone.utc)),
+    ("monthly", datetime(2027, 1, 1, 12, tzinfo=timezone.utc)),
+])
+def test_due_report_sends_smtp_attachment_and_reschedules(monkeypatch, tmp_path, frequency, expected):
+    monkeypatch.setenv("DASHBOARD_STATE_DB", str(tmp_path / "reports.sqlite3"))
+    monkeypatch.setenv("REPORT_SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("REPORT_SMTP_FROM", "sender@example.com")
+    monkeypatch.setenv("REPORT_SMTP_PORT", "587")
+    monkeypatch.setenv("REPORT_SMTP_STARTTLS", "true")
+    monkeypatch.delenv("REPORT_SMTP_USER", raising=False)
+    current = datetime(2026, 12, 10, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(report_schedule, "now", lambda: current)
+    config = {
+        "recipient": "infra@example.com", "frequency": frequency,
+        "environment": "DEV", "period": "24h", "format": "csv",
+    }
+    ident = report_schedule.save_schedule(config, "admin@dashboard")
+    with report_schedule.database() as db:
+        db.execute("UPDATE report_schedules SET next_run=? WHERE id=?", (current.isoformat(), ident))
+
+    overview = AsyncMock(return_value=SimpleNamespace(data_source="cache"))
+    app = SimpleNamespace(state=SimpleNamespace(gcp_service=SimpleNamespace(get_overview_payload=overview)))
+    content = b"metric,value\nqueries,42\n"
+    with (
+        patch.object(report_schedule, "export_metrics_report", return_value=(content, "text/csv", "report.csv")),
+        patch.object(report_schedule.smtplib, "SMTP") as smtp,
+        patch.object(report_schedule.asyncio, "sleep", side_effect=asyncio.CancelledError),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        asyncio.run(report_schedule.run_due(app))
+
+    connection = smtp.return_value.__enter__.return_value
+    connection.starttls.assert_called_once()
+    connection.send_message.assert_called_once()
+    message = connection.send_message.call_args.args[0]
+    assert message["To"] == config["recipient"]
+    attachment, = message.iter_attachments()
+    assert attachment.get_filename() == "report.csv"
+    assert attachment.get_payload(decode=True) == content
+    filters = overview.await_args.args[0]
+    assert filters.environment.value == "DEV"
+    assert filters.time_period.value == "24h"
+    item, = report_schedule.list_schedules()
+    assert item["last_status"] == "sent"
+    assert datetime.fromisoformat(item["next_run"]) == expected

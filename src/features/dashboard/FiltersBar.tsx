@@ -36,11 +36,12 @@ export function FiltersBar({
   search,
   setSearch,
 }: Props) {
+  const showSearch = area !== 'qdrant';
   return (
     <div className="flex flex-col gap-3 border-y border-border bg-background px-4 py-3 md:flex-row md:items-center md:justify-between md:px-7">
       <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.13em] text-muted-foreground">
-        <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
-        <span>Escopo · {area === 'qdrant' ? 'Qdrant' : area === 'sla' ? 'Geral / SLA' : 'GCP'}</span>
+        <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
+        <span>Filtros</span>
       </div>
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         {/* Period Selector including 1h */}
@@ -106,13 +107,13 @@ export function FiltersBar({
         {collectionScope}
 
         {/* Search */}
-        {area !== 'qdrant' && <div className="relative w-full sm:w-[210px]">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+        {showSearch && <div className="relative w-full sm:w-[240px]">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            aria-label="Buscar métricas ou recursos"
-            placeholder="Buscar no painel…"
+            aria-label={realMode ? 'Buscar métricas ou recursos' : 'Buscar recursos de demonstração'}
+            placeholder={realMode ? 'Buscar métricas ou recursos…' : 'Buscar recursos de demonstração…'}
             data-testid="input-resource-search"
             className="h-9 border-border bg-card pl-9 pr-9 text-xs placeholder:text-muted-foreground"
           />
@@ -125,6 +126,12 @@ export function FiltersBar({
             </button>
           )}
         </div>}
+        {showSearch && service !== ALL_SERVICES && (
+          <button type="button" className="min-h-9 rounded-md px-2 text-sm font-medium text-primary underline-offset-4 hover:underline"
+            onClick={() => { setSearch(''); setService(ALL_SERVICES); }}>
+            Limpar serviço e busca
+          </button>
+        )}
       </div>
     </div>
   );

@@ -2,11 +2,13 @@ import { Download } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { ApexChart } from './ApexChart';
-import { downloadSnapshot } from '@/lib/api';
+import { PerformanceReports } from './PerformanceReports';
+import { downloadSnapshot, type ReportScheduleInput } from '@/lib/api';
 import { generateHourlySeries, type Metric, type Period, type SectionData } from './mock-data';
 
 type Props = {
   section: SectionData; metric?: Metric; scope: string; period: Period; demo: boolean; multiplier: number;
+  reportEnvironment?: ReportScheduleInput['environment'];
   labels: string[]; series: {name: string; source?: string; unit?: string; values: (number | null)[]}[];
 };
 
@@ -19,7 +21,7 @@ type Preview = {
   csv: string;
 };
 
-export function SectionExport({ section, metric, scope, period, demo, multiplier, labels, series }: Props) {
+export function SectionExport({ section, metric, scope, period, demo, multiplier, labels, series, reportEnvironment }: Props) {
   const disclosure = useRef<HTMLDetailsElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -76,7 +78,7 @@ export function SectionExport({ section, metric, scope, period, demo, multiplier
         <Download size={15} aria-hidden="true" />
         {busy ? 'Gerando prévia…' : metric ? 'Exportar estatística' : 'Exportar área'}
       </summary>
-      <div className="mt-1 flex gap-1">
+      <div className="mt-1 flex flex-wrap gap-1">
         {['csv', 'pdf', 'xlsx'].map(format => (
           <button key={format} type="button" disabled={busy} onClick={() => openPreview(format)}
             className="rounded border bg-card px-2 py-1 text-xs font-medium hover:bg-accent">
@@ -84,6 +86,9 @@ export function SectionExport({ section, metric, scope, period, demo, multiplier
           </button>
         ))}
       </div>
+      {!metric && reportEnvironment && (
+        <PerformanceReports environment={reportEnvironment} period={period === '1h' ? '24h' : period} />
+      )}
     </details>
     <Dialog open={preview !== null} onOpenChange={open => { if (!open) setPreview(null); }}>
       {preview && <DialogContent className="gap-0 overflow-x-hidden border-border bg-background p-0 sm:max-w-3xl" onCloseAutoFocus={event => {

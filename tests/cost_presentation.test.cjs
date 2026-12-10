@@ -300,3 +300,14 @@ test('recurring event counts suggest investigation across SQL, jobs and Vertex A
     assert.match(item.evidence, /2 das 3/);
   }
 });
+
+test('metric search accepts unaccented terms and matches discovered resources', () => {
+  const scope = load('src/features/dashboard/dashboardScope.ts', { './mock-data': mock });
+  const database = mock.sections.find(section => section.id === 'database');
+  const byLabel = scope.getRealScopedSection(database, scope.ALL_SERVICES, 'utilizacao');
+  assert.deepEqual(Array.from(byLabel.metrics, metric => metric.id), ['cpu-io']);
+
+  const firstMetric = { ...database.metrics[0], resources: [{ name: 'instância ré́plica' }] };
+  const byResource = scope.getRealScopedSection({ ...database, metrics: [firstMetric] }, scope.ALL_SERVICES, 'instancia replica');
+  assert.equal(byResource.metrics[0], firstMetric);
+});
