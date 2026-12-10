@@ -17,6 +17,7 @@ export type Metric = {
   /** True when the metric was populated by the backend API. */
   isLive?: boolean;
   available?: boolean;
+  provider?: string;
   source?: 'gcp' | 'cache' | 'demo' | 'unavailable' | 'estimated';
   reason?: string | null;
 };
@@ -75,10 +76,10 @@ export const sections: SectionData[] = [
     metrics: [
       metric('qps', 'Consultas / s', '2,418', '+8.4%', 'up', 'Consultas atendidas por segundo nas instâncias gerenciadas do banco de dados.', resourceBreakdown(['1,204 q/s', '612 q/s', '388 q/s', '142 q/s'], 'consultas/s')),
       metric('connections', 'Conexões ativas', '684', '+12.1%', 'up', 'Conexões de clientes abertas no momento, comparadas à capacidade provisionada.', resourceBreakdown(['284 / 400', '176 / 300', '142 / 250', '82 / 150'], 'conexões', 0), 'warning', 'Revisar o pool de conexões'),
-      metric('locks', 'Esperas de bloqueio', '14', '+3', 'up', 'Sessões aguardando bloqueios de linha ou de tabela.', resourceBreakdown(['8 esperas', '4 esperas', '2 esperas'], 'esperas de bloqueio')),
-      metric('slow-queries', 'Consultas lentas', '27', '−6.2%', 'down', 'Consultas que excedem o limite de latência de 500 ms nesta janela.', resourceBreakdown(['12 consultas', '8 consultas', '5 consultas', '2 consultas'], 'consultas lentas', 0), 'warning', 'Otimizar a consulta'),
-      metric('response-time', 'Tempo médio de resposta', '42 ms', '−4.8%', 'down', 'Tempo médio de resposta do banco em todas as instâncias monitoradas.', resourceBreakdown(['31 ms', '48 ms', '56 ms', '34 ms'], 'milissegundos')),
-      metric('cpu-io', 'Pressão de CPU / IO', '71%', '+9.3%', 'up', 'Pressão combinada de computação e armazenamento na instância mais movimentada.', resourceBreakdown(['84% CPU', '71% CPU', '59% CPU', '44% CPU'], 'utilização', 0), 'critical', 'Escalar a camada do banco'),
+      metric('locks', 'Esperas de bloqueio', '14', '+3', 'up', 'Quantidade de esperas por bloqueio de linha no InnoDB, por intervalo.', resourceBreakdown(['8 esperas', '4 esperas', '2 esperas'], 'esperas de bloqueio')),
+      metric('slow-queries', 'Consultas lentas', '27', '−6.2%', 'down', 'Consultas registradas com duração de pelo menos 500 ms nesta janela.', resourceBreakdown(['12 consultas', '8 consultas', '5 consultas', '2 consultas'], 'consultas lentas', 0), 'warning', 'Otimizar a consulta'),
+      metric('response-time', 'Tempo médio de resposta', '42 ms', '−4.8%', 'down', 'Latência média das consultas observadas pelo Query Insights.', resourceBreakdown(['31 ms', '48 ms', '56 ms', '34 ms'], 'milissegundos')),
+      metric('cpu-io', 'Utilização de CPU', '71%', '+9.3%', 'up', 'Percentual médio de CPU nas instâncias Cloud SQL monitoradas.', resourceBreakdown(['84% CPU', '71% CPU', '59% CPU', '44% CPU'], 'utilização', 0), 'critical', 'Escalar a camada do banco'),
       metric('replication', 'Atraso de replicação', '1.8 s', '+0.4 s', 'up', 'Atraso em relação ao primário nas réplicas de leitura entre regiões.', resourceBreakdown(['0.8 s', '1.8 s', '0.4 s'], 'segundos', 1), 'warning', 'Inspecionar a saúde das réplicas'),
     ],
     series: [

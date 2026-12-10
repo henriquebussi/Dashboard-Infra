@@ -5,6 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { ApexChart } from './ApexChart';
 import { generateHourlySeries, type Metric, type Period } from './mock-data';
 import { SourceBadge, type DataSource } from './SourceDot';
+import { formatSampleTime } from './metricPresentation';
 
 type Props = {
   metric: Metric;
@@ -12,12 +13,18 @@ type Props = {
   multiplier: number;
   onSelect: (metric: Metric) => void;
   dataSource?: DataSource;
+  refreshFailed?: boolean;
 };
 
-export function MetricCard({ metric, period, multiplier, onSelect, dataSource }: Props) {
+export function MetricCard({ metric, period, multiplier, onSelect, dataSource, refreshFailed }: Props) {
   const isAvailable = metric.available !== false;
   const resolvedSource: DataSource = metric.source ?? dataSource ?? (metric.isLive ? 'gcp' : 'mock');
 
+  const latest = (metric.timestamps ?? []).reduce((previous, timestamp) => {
+    const time = Date.parse(timestamp);
+    return Number.isFinite(time) ? Math.max(previous, time) : previous;
+  }, -Infinity);
+  const lastSample = Number.isFinite(latest) ? new Date(latest).toISOString() : null;
   const hasHistory = isAvailable && metric.series.length > 0;
   const chart = !hasHistory ? null : metric.isLive
     ? {
@@ -35,7 +42,7 @@ export function MetricCard({ metric, period, multiplier, onSelect, dataSource }:
   const severityLabel = metric.severity === 'critical' ? 'crítico' : 'atenção';
 
   return (
-    <Card className="group overflow-hidden rounded-lg border-[#e2e9e4] bg-white shadow-[0_1px_2px_rgba(24,48,35,.025)] transition-[border-color,box-shadow] motion-reduce:transition-none hover:border-[#b8d2c2] hover:shadow-[0_8px_22px_rgba(34,78,53,.065)]">
+    <Card className="group overflow-hidden rounded-lg border-border bg-card shadow-[0_1px_2px_rgba(24,48,35,.025)] transition-[border-color,box-shadow] motion-reduce:transition-none hover:border-border hover:shadow-[0_8px_22px_rgba(34,78,53,.065)]">
       <CardContent className="p-0">
         <button
           type="button"
@@ -56,13 +63,13 @@ export function MetricCard({ metric, period, multiplier, onSelect, dataSource }:
                         data-testid={`badge-alert-${metric.id}`}
                         className={
                           metric.severity === 'critical'
-                            ? 'h-5 gap-1 rounded-sm border border-[#f1c6c0] bg-[#fff1ef] px-1.5 text-[9px] font-bold uppercase tracking-wide text-[#a83c30] hover:bg-[#fff1ef]'
-                            : 'h-5 gap-1 rounded-sm border border-[#efd8a8] bg-[#fff8e8] px-1.5 text-[9px] font-bold uppercase tracking-wide text-[#916315] hover:bg-[#fff8e8]'
+                            ? 'h-5 gap-1 rounded-sm border border-danger/30 bg-danger/10 px-1.5 text-[9px] font-bold uppercase tracking-wide text-danger hover:bg-danger/10'
+                            : 'h-5 gap-1 rounded-sm border border-warning/30 bg-warning/10 px-1.5 text-[9px] font-bold uppercase tracking-wide text-warning hover:bg-warning/15'
                         }
                       >
                         <span
                           className={`h-1.5 w-1.5 rounded-full ${
-                            metric.severity === 'critical' ? 'bg-[#bc493d]' : 'bg-[#bd8b2c]'
+                            metric.severity === 'critical' ? 'bg-danger' : 'bg-warning'
                           }`}
                         />
                         {severityLabel}
@@ -74,7 +81,7 @@ export function MetricCard({ metric, period, multiplier, onSelect, dataSource }:
                   </Tooltip>
                 )}
 
-                {isAvailable && <SourceBadge source={resolvedSource} />}
+                {isAvailable && <SourceBadge provider={metric.provider} source={resolvedSource} />}
               </div>
             </div>
 
@@ -82,7 +89,7 @@ export function MetricCard({ metric, period, multiplier, onSelect, dataSource }:
               <div>
                 <div
                   className={`font-display text-[27px] font-bold tabular-nums leading-none tracking-[-.045em] ${
-                    isAvailable ? 'text-[#1d3027]' : 'text-muted-foreground'
+                    isAvailable ? 'text-foreground' : 'text-muted-foreground'
                   }`}
                   data-testid={`value-metric-${metric.id}`}
                 >
@@ -93,15 +100,15 @@ export function MetricCard({ metric, period, multiplier, onSelect, dataSource }:
                   <div
                     className={`mt-2 inline-flex items-center gap-1 font-mono text-[10px] font-medium ${
                       metric.trend === 'down'
-                        ? 'text-[#287553]'
+                        ? 'text-primary'
                         : metric.severity
-                        ? 'text-[#a56c14]'
-                        : 'text-[#738078]'
+                        ? 'text-warning'
+                        : 'text-muted-foreground'
                     }`}
                   >
                     <TrendIcon className="h-3 w-3" />
                     {metric.change}
-                    <span className="font-sans font-normal text-[#9aa49e]">vs. período anterior</span>
+                    <span className="font-sans font-normal text-muted-foreground">vs. período anterior</span>
                   </div>
                 ) : null}
               </div>
@@ -114,8 +121,15 @@ export function MetricCard({ metric, period, multiplier, onSelect, dataSource }:
             compact
           /> : isAvailable && <p className="px-4 pb-3 text-xs text-muted-foreground">Sem histórico disponível.</p>}
         </button>
-        <div className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
-          {metric.reason && (!isAvailable || resolvedSource === 'estimated') ? metric.reason : metric.description}
+        <div className="space-y-1 border-t border-border px-4 py-2 text-xs text-muted-foreground">
+          <p>
+            Período {period}
+            {isAvailable && lastSample && <> · Última amostra{' '}
+              <time dateTime={lastSample}>{formatSampleTime(lastSample)}</time> UTC
+            </>}
+            {isAvailable && refreshFailed && <span className="font-medium text-warning"> · Dados desatualizados</span>}
+          </p>
+          <p>{metric.reason && (!isAvailable || resolvedSource === 'estimated' || metric.id === 'slow-queries') ? metric.reason : metric.description}</p>
         </div>
       </CardContent>
     </Card>

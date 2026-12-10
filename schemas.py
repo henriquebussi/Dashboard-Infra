@@ -41,6 +41,29 @@ class Environment(str, Enum):
     DEV = "DEV"
 
 
+class QdrantCollections(BaseModel):
+    provider: str = "Qdrant"
+    collections: int
+    collection_names: list[str]
+    observed_at: datetime
+
+
+class QdrantPerformance(BaseModel):
+    observed_at: datetime
+    responses: int = Field(ge=0)
+    average_latency_ms: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+
+class QdrantCollectionMetrics(BaseModel):
+    name: str
+    observed_at: datetime
+    status: str | None = None
+    optimizer_status: str | None = None
+    points_count: int | None = Field(default=None, ge=0, strict=True)
+    indexed_vectors_count: int | None = Field(default=None, ge=0, strict=True)
+    segments_count: int | None = Field(default=None, ge=0, strict=True)
+
+
 class TimePeriod(str, Enum):
     """Aggregation and observation time windows for metric dashboards."""
 
@@ -729,6 +752,10 @@ class SlaMetrics(BaseMetricCategory):
         ...,
         alias="availability",
         description="Rolling service availability percentage against target uptime SLA (0.0 to 100.0%)",
+    )
+    api_success_percent: Optional[MetricReading] = Field(
+        default=None,
+        description="Percentage of observed consumed API responses in the 2xx class",
     )
     error_counts_4xx_5xx: MetricReading = Field(
         ...,

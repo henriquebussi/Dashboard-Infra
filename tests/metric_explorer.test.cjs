@@ -5,9 +5,9 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-function harness(component, api, initialProps = { env: 'DEV', period: '7d', type: 'custom.googleapis.com/test', unit: '1' }) {
+function harness(component, api, initialProps = { env: 'DEV', period: '7d', type: 'custom.googleapis.com/test', unit: '1' }, entry) {
   let index = 0, dirty = false, tree, props = initialProps;
-  const state = [], effects = [], pending = [];
+  const state = [], effects = [], pending = [], memo = [];
   const react = {
     useState(initial) {
       const slot = index++;
@@ -17,6 +17,19 @@ function harness(component, api, initialProps = { env: 'DEV', period: '7d', type
         if (!Object.is(next, state[slot])) { state[slot] = next; dirty = true; }
       }];
     },
+    useRef(initial) {
+      const slot = index++;
+      return state[slot] ??= { current: initial };
+    },
+    useMemo(factory, deps) {
+      const slot = index++;
+      const prior = memo[slot];
+      if (!prior || deps.some((value, i) => !Object.is(value, prior.deps[i]))) {
+        memo[slot] = { deps, value: factory() };
+      }
+      return memo[slot].value;
+    },
+    useCallback(callback, deps) { return react.useMemo(() => callback, deps); },
     useEffect(callback, deps) {
       const slot = index++;
       const prior = effects[slot];
@@ -27,7 +40,8 @@ function harness(component, api, initialProps = { env: 'DEV', period: '7d', type
   };
   class ApiError extends Error { constructor(status, detail) { super(detail); this.status = status; this.detail = detail; } }
   const jsx = (type, props, key) => ({ type, props: props || {}, key });
-  const source = fs.readFileSync('src/features/dashboard/MetricExplorer.tsx', 'utf8');
+  const source = fs.readFileSync(entry?.path ?? 'src/features/dashboard/MetricExplorer.tsx', 'utf8')
+    .replace('import.meta.env.VITE_METRICS_POLL_MS', 'undefined');
   const code = ts.transpileModule(source, { compilerOptions: {
     jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
   }}).outputText;
@@ -36,11 +50,20 @@ function harness(component, api, initialProps = { env: 'DEV', period: '7d', type
     require(name) {
       if (name === 'react') return react;
       if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx };
+      if (name === './metricPresentation') {
+        const helpers = { exports: {} };
+        const helperSource = fs.readFileSync('src/features/dashboard/metricPresentation.ts', 'utf8');
+        const helperCode = ts.transpileModule(helperSource, { compilerOptions: {
+          module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+        }}).outputText;
+        vm.runInNewContext(helperCode, { exports: helpers.exports });
+        return helpers.exports;
+      }
       if (name === '@/lib/api') return { ApiError, ...api };
       throw Error('Unexpected module ' + name);
     },
   });
-  function render() { index = 0; dirty = false; tree = module.exports[component](props); while (pending.length) pending.shift()(); return tree; }
+  function render() { index = 0; dirty = false; tree = entry ? entry.render(module.exports[component], props) : module.exports[component](props); while (pending.length) pending.shift()(); return tree; }
   async function flush() {
     for (let i = 0; i < 10; i++) {
       await new Promise(resolve => setImmediate(resolve));
@@ -186,8 +209,8 @@ test('series unit and UTC bounds are visible with samples', async () => {
   await h.flush();
   assert.match(text(h.tree), /Unidade:\s+ms/);
   assert.match(text(h.tree), /dev-project/);
-  assert.match(text(h.tree), /2026-11-11T00:00:00Z/);
-  assert.match(text(h.tree), /2026-11-18T00:00:00Z/);
+  assert.match(text(h.tree), /11\/11\/2026/);
+  assert.match(text(h.tree), /18\/11\/2026/);
 });
 
 test('nonempty series without points still reports no samples', async () => {
@@ -209,4 +232,66 @@ test('changing active filter discards prior catalog page cursor', async () => {
   h.render(); await h.flush();
   assert.equal(calls[2][1], false);
   assert.equal(calls[2][3], '');
+});
+
+test('quota readings show a readable name, location and formatted count', async () => {
+  const type = 'compute.googleapis.com/quota/disks_per_snapshot_schedule/limit';
+  const samples = series([{ int64_value: '1000' }]);
+  samples[0].resource.labels = { location: 'us-central1', resource_policy_id: '7348894015207907541' };
+  const h = harness('Series', { getCatalogSeries: async () => page(samples) },
+    { env: 'PROD', period: '24h', type });
+  await h.flush();
+  const output = text(h.tree);
+  assert.match(output, /Limite de discos por agendamento de snapshots/);
+  assert.match(output, /Produção/);
+  assert.match(output, /1\.000/);
+  assert.match(output, /us-central1/);
+  const summary = nodes(h.tree).filter(n => n.type === 'summary').map(text).join(' ');
+  assert.doesNotMatch(summary, /resource_policy_id|7348894015207907541/);
+});
+
+test('catalog signals received telemetry only when the response includes a sample', async () => {
+  let notifications = 0;
+  const props = { env: 'PROD', period: '24h', type: 'custom.googleapis.com/test',
+    onSamples: () => { notifications += 1; } };
+  const h = harness('Series', { getCatalogSeries: async () => page(series([])) }, props);
+  await h.flush();
+  assert.equal(notifications, 0);
+
+  const populated = harness('Series',
+    { getCatalogSeries: async () => page(series([{ double_value: 0 }])) }, props);
+  await populated.flush();
+  assert.equal(notifications, 1);
+});
+
+test('polling marks retained data stale after failure and clears it on scope change', async () => {
+  let fail = false;
+  const h = harness('useAsyncPoll', {}, { env: 'PROD' }, {
+    path: 'src/lib/useMetrics.ts',
+    render(useAsyncPoll, { env }) {
+      return useAsyncPoll(async () => {
+        if (fail) throw new Error('Falha na atualização');
+        return env;
+      }, 0, [env]);
+    },
+  });
+  await h.flush();
+  assert.equal(h.tree.data, 'PROD');
+  assert.equal(h.tree.stale, false);
+
+  fail = true;
+  h.tree.refetch();
+  await h.flush();
+  assert.equal(h.tree.data, 'PROD');
+  assert.equal(h.tree.stale, true);
+  assert.match(h.tree.error.message, /Falha na atualização/);
+
+  fail = false;
+  h.update({ env: 'DEV' });
+  assert.equal(h.tree.data, null);
+  assert.equal(h.tree.error, null);
+  await h.flush();
+  assert.equal(h.tree.data, 'DEV');
+  assert.equal(h.tree.stale, false);
+  h.unmount();
 });

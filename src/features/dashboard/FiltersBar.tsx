@@ -2,10 +2,13 @@ import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { Bucket } from '@/lib/api';
-import { ALL_SERVICES } from './dashboardScope';
+import { ALL_SERVICES, serviceSection } from './dashboardScope';
 import type { Environment, Period } from './mock-data';
 
 type Props = {
+  area: string;
+  realMode: boolean;
+  collectionScope?: React.ReactNode;
   period: Period;
   setPeriod: (value: Period) => void;
   bucket?: Bucket;
@@ -19,6 +22,9 @@ type Props = {
 };
 
 export function FiltersBar({
+  area,
+  realMode,
+  collectionScope,
   period,
   setPeriod,
   bucket = 'auto',
@@ -31,14 +37,14 @@ export function FiltersBar({
   setSearch,
 }: Props) {
   return (
-    <div className="flex flex-col gap-3 border-y border-[#e5ebe7] bg-[#fbfcfb] px-4 py-3 md:flex-row md:items-center md:justify-between md:px-7">
+    <div className="flex flex-col gap-3 border-y border-border bg-background px-4 py-3 md:flex-row md:items-center md:justify-between md:px-7">
       <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.13em] text-muted-foreground">
         <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
-        <span>Escopo</span>
+        <span>Escopo · {area === 'qdrant' ? 'Qdrant' : area === 'sla' ? 'Geral / SLA' : 'GCP'}</span>
       </div>
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         {/* Period Selector including 1h */}
-        <div className="inline-flex h-9 items-center rounded-md border border-[#dce5df] bg-white p-1" role="group" aria-label="Período" data-testid="filter-period">
+        {area !== 'qdrant' && <div className="inline-flex h-9 items-center rounded-md border border-border bg-card p-1" role="group" aria-label="Período" data-testid="filter-period">
           {(['1h', '24h', '7d', '30d'] as Period[]).map((item) => (
             <button
               key={item}
@@ -47,19 +53,19 @@ export function FiltersBar({
               onClick={() => setPeriod(item)}
               data-testid={`button-period-${item}`}
               className={`h-7 rounded px-3 text-xs font-semibold transition-colors ${
-                period === item ? 'bg-[#e8f2ec] text-[#1f694b]' : 'text-[#65726c] hover:bg-[#f2f6f3]'
+                period === item ? 'bg-accent text-primary' : 'text-muted-foreground hover:bg-muted'
               }`}
             >
               {item}
             </button>
           ))}
-        </div>
+        </div>}
 
         {/* Dynamic Bucket Selector */}
-        {setBucket && (
+        {area !== 'qdrant' && setBucket && (
           <Select value={bucket} onValueChange={(val: Bucket) => setBucket(val)}>
-            <SelectTrigger aria-label="Intervalo de agregação" data-testid="select-bucket" className="h-9 w-full border-[#dce5df] bg-white text-xs sm:w-[130px]">
-              <span className="text-[#819088] mr-1">Intervalo:</span>
+            <SelectTrigger aria-label="Intervalo de agregação" data-testid="select-bucket" className="h-9 w-full border-border bg-card text-xs sm:w-[130px]">
+              <span className="text-muted-foreground mr-1">Intervalo:</span>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -75,7 +81,7 @@ export function FiltersBar({
 
         {/* Environment Selector */}
         <Select value={environment} onValueChange={(value: Environment) => setEnvironment(value)}>
-          <SelectTrigger aria-label="Ambiente" data-testid="select-environment" className="h-9 w-full border-[#dce5df] bg-white text-xs sm:w-[145px]">
+          <SelectTrigger aria-label="Ambiente" data-testid="select-environment" className="h-9 w-full border-border bg-card text-xs sm:w-[145px]">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -86,42 +92,39 @@ export function FiltersBar({
         </Select>
 
         {/* Service Selector */}
-        <Select value={service} onValueChange={setService}>
-          <SelectTrigger aria-label="Serviço" data-testid="select-service" className="h-9 w-full border-[#dce5df] bg-white text-xs sm:w-[152px]">
+        {area !== 'qdrant' && area !== 'sla' && <Select value={service} onValueChange={setService}>
+          <SelectTrigger aria-label="Serviço" data-testid="select-service" className="h-9 w-full border-border bg-card text-xs sm:w-[152px]">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={ALL_SERVICES}>{ALL_SERVICES}</SelectItem>
-            <SelectItem value="Cloud SQL">Cloud SQL</SelectItem>
-            <SelectItem value="BigQuery">BigQuery</SelectItem>
-            <SelectItem value="Cloud Storage">Cloud Storage</SelectItem>
-            <SelectItem value="Compute Engine">Compute Engine</SelectItem>
-            <SelectItem value="Vertex AI">Vertex AI</SelectItem>
-            <SelectItem value="Pub/Sub">Pub/Sub</SelectItem>
-            <SelectItem value="Memorystore">Memorystore</SelectItem>
+            {Object.entries(serviceSection).filter(([name, section]) => section === area && (!realMode || !['Memorystore', 'Pub/Sub'].includes(name))).map(([name]) => (
+              <SelectItem key={name} value={name}>{name}</SelectItem>
+            ))}
           </SelectContent>
-        </Select>
+        </Select>}
+        {collectionScope}
 
         {/* Search */}
-        <div className="relative w-full sm:w-[210px]">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#8b9991]" />
+        {area !== 'qdrant' && <div className="relative w-full sm:w-[210px]">
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             aria-label="Buscar métricas ou recursos"
             placeholder="Buscar no painel…"
             data-testid="input-resource-search"
-            className="h-9 border-[#dce5df] bg-white pl-9 pr-9 text-xs placeholder:text-[#9aa69f]"
+            className="h-9 border-border bg-card pl-9 pr-9 text-xs placeholder:text-muted-foreground"
           />
           {search && (
             <button type="button" aria-label="Limpar busca" onClick={event => {
               setSearch('');
               event.currentTarget.parentElement?.querySelector('input')?.focus();
-            }} className="absolute right-0 top-0 grid h-9 w-9 place-items-center rounded-md text-[#52665a] focus-visible:outline-2 focus-visible:outline-primary">
+            }} className="absolute right-0 top-0 grid h-9 w-9 place-items-center rounded-md text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary">
               <X className="h-4 w-4" />
             </button>
           )}
-        </div>
+        </div>}
       </div>
     </div>
   );

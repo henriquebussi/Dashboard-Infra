@@ -107,6 +107,7 @@ from schemas import (
 from services.cache import RedisCache, _CircuitBreaker, _CircuitState
 from services.log_service import GCPLogService
 from services.metric_registry import (
+    API_SUCCESS_DEFINITION,
     METRIC_DEFINITIONS,
     MetricDefinition,
     get_category_definitions,
@@ -622,6 +623,8 @@ class GCPMonitoringService:
                                 val = float(point.value.bool_value)
                             elif val_type == "DISTRIBUTION":
                                 dist = point.value.distribution_value
+                                if dist.count == 0:
+                                    continue
                                 if aligner == "ALIGN_PERCENTILE_95" and dist.bucket_counts and dist.bucket_options:
                                     # P95 percentile estimation from distribution buckets
                                     total_count = dist.count
@@ -1000,7 +1003,7 @@ class CachedGCPMetricsService:
         if env_label and target_project == self.project_id and effective_env.value not in self._project_map:
             extra_filters.append(f'resource.labels.{env_label}="{effective_env.value}"')
         if filters.resource_id:
-            resource_label = {
+            resource_label = defn.resource_filter_label or {
                 "cloud": "instance_id",
                 "database": "database_id",
                 "storage": "bucket_name",
@@ -1015,16 +1018,17 @@ class CachedGCPMetricsService:
         series_list: List[MetricSeries] = []
         baseline_series_list: List[MetricSeries] = []
         active_metric_type: Optional[str] = None
-        last_error: Optional[str] = None
+        collection_failed = False
         from_cache = False
 
         for candidate_type in defn.gcp_metric_types:
+            aligner = defn.candidate_aligners.get(candidate_type, defn.aligner)
             cache_key = self.build_metric_cache_key(
                 project=target_project,
                 metric_type=candidate_type,
                 period=f"{period_seconds}:{filters.end_time}" if filters.time_period == TimePeriod.CUSTOM else str(period_seconds),
                 bucket_seconds=bucket_sec,
-                filter_str=f"{combined_filter}|{defn.aligner}|{defn.reducer}|{defn.group_by_fields}|{defn.id}|{effective_env.value if env_label else ''}",
+                filter_str=f"{combined_filter}|{aligner}|{defn.reducer}|{defn.group_by_fields}|{defn.id}|{effective_env.value if env_label else ''}",
             )
 
             # TTL: max(default_ttl, bucket_seconds), daily metrics >= 300s
@@ -1041,7 +1045,7 @@ class CachedGCPMetricsService:
                 cur_task = monitoring.query_metric(
                     metric_type=candidate_type,
                     period=filters.time_period.value,
-                    aligner=defn.aligner,
+                    aligner=aligner,
                     reducer=defn.reducer,
                     alignment_period_seconds=bucket_sec,
                     extra_filter=combined_filter,
@@ -1053,7 +1057,7 @@ class CachedGCPMetricsService:
                 prev_task = monitoring.query_metric(
                     metric_type=candidate_type,
                     period=filters.time_period.value,
-                    aligner=defn.aligner,
+                    aligner=aligner,
                     reducer=defn.reducer,
                     alignment_period_seconds=bucket_sec,
                     extra_filter=combined_filter,
@@ -1080,7 +1084,7 @@ class CachedGCPMetricsService:
 
                 if cached_raw and isinstance(cached_raw, (list, tuple)) and len(cached_raw) == 2:
                     cur_dicts, prev_dicts = cached_raw
-                    if cur_dicts:
+                    if cur_dicts and any(item.get("points") for item in cur_dicts):
                         active_metric_type = candidate_type
                         # Reconstruct MetricSeries
                         for d in cur_dicts:
@@ -1126,7 +1130,7 @@ class CachedGCPMetricsService:
                             baseline_series_list.append(s)
                         break
             except Exception as exc:
-                last_error = str(exc)
+                collection_failed = True
                 logger.warning(
                     "[GCPService] Candidate %s query failed for %s: %s",
                     candidate_type, defn.id, exc
@@ -1140,7 +1144,10 @@ class CachedGCPMetricsService:
                 status=MetricStatus.HEALTHY,
                 available=False,
                 source="unavailable",
-                reason=last_error or defn.unavailable_reason or "Requires Google Cloud Ops Agent installed on VMs",
+                reason="Falha na coleta no Cloud Monitoring." if collection_failed else (
+                    defn.unavailable_reason or "Requires Google Cloud Ops Agent installed on VMs"
+                ),
+                metadata={"collection_failed": collection_failed},
                 bucket_seconds=bucket_sec,
                 gcp_metric_types=defn.gcp_metric_types,
                 timestamps=[],
@@ -1154,11 +1161,31 @@ class CachedGCPMetricsService:
                 status=MetricStatus.HEALTHY,
                 available=False,
                 source="unavailable",
-                reason=last_error or f"No time-series data returned for {defn.id}",
+                reason="Falha na coleta no Cloud Monitoring." if collection_failed else (
+                    defn.unavailable_reason or "Sem amostras no período selecionado."
+                ),
+                metadata={"collection_failed": collection_failed},
                 bucket_seconds=bucket_sec,
                 gcp_metric_types=defn.gcp_metric_types,
                 timestamps=[],
                 resources=[],
+            )
+
+        if defn.id == API_SUCCESS_DEFINITION.id:
+            counts = [
+                (series.labels.get("response_code_class"), sum(point.value for point in series.points))
+                for series in series_list
+            ]
+            total = sum(count for _, count in counts)
+            successful = sum(count for response_class, count in counts if response_class == "2xx")
+            return MetricReading(
+                current_value=round(100.0 * successful / total, 4) if total > 0 else 0.0,
+                unit="%",
+                status=MetricStatus.HEALTHY,
+                available=total > 0,
+                source=("cache" if from_cache else "gcp") if total > 0 else "unavailable",
+                reason=None if total > 0 else "Nenhuma resposta de API contabilizada no período.",
+                gcp_metric_types=defn.gcp_metric_types,
             )
 
         # Merge time-series points across distinct resource series
@@ -1198,6 +1225,9 @@ class CachedGCPMetricsService:
             if defn.window_seconds else (merged_points[-1].value if merged_points else 0.0)
         )
         cur_avg = sum(p.value for p in merged_points) / len(merged_points) if merged_points else 0.0
+
+        if defn.average_over_period:
+            current_val = cur_avg
 
         # Baseline comparison
         prev_vals: List[float] = []
@@ -1291,10 +1321,12 @@ class CachedGCPMetricsService:
         # Check for slow queries via Cloud Logging if slow_queries_count is unavailable
         if (not reading_dict["slow_queries_count"].available and filters.time_period != TimePeriod.CUSTOM
                 and filters.service in (None, "All services", "Todos os serviços", "Cloud SQL")):
+            reading_dict["slow_queries_count"].metadata["provider"] = "Cloud Logging"
             try:
                 hours = max(1, _period_to_seconds(filters.time_period) // 3600)
                 sq_res = await self._client_for_project(target_project).get_slow_query_logs(
                     hours=hours,
+                    threshold_ms=500,
                     database_id=filters.resource_id if filters.resource_id else None,
                 )
                 if sq_res.error is None:
@@ -1304,14 +1336,19 @@ class CachedGCPMetricsService:
                         status=MetricStatus.HEALTHY,
                         available=True,
                         source="gcp",
-                        reason="At least this many slow queries; log result was capped" if sq_res.capped else None,
+                        reason="Contagem parcial: a busca atingiu o limite de registros." if sq_res.capped else None,
+                        metadata={"provider": "Cloud Logging"},
                         bucket_seconds=3600,
                         gcp_metric_types=[],
                         timestamps=[],
                         resources=[],
                     )
+                else:
+                    reading_dict["slow_queries_count"].reason = "Falha na coleta no Cloud Logging."
+                    reading_dict["slow_queries_count"].metadata["collection_failed"] = True
             except Exception:
-                pass
+                reading_dict["slow_queries_count"].reason = "Falha na coleta no Cloud Logging."
+                reading_dict["slow_queries_count"].metadata["collection_failed"] = True
 
         return DatabaseMetrics(
             environment=effective_env,
@@ -1454,9 +1491,9 @@ class CachedGCPMetricsService:
         reading_dict = dict(zip([name for name, _ in definitions], readings))
 
         # Calculate SLA availability from real compute / database uptime if direct SLA query unavailable
-        if not reading_dict["availability_percent"].available or reading_dict["availability_percent"].current_value == 0:
+        if not reading_dict["availability_percent"].available:
             uptime = cloud_metrics.uptime_percent.current_value
-            if cloud_metrics.uptime_percent.available and uptime > 0:
+            if cloud_metrics.uptime_percent.available:
                 reading_dict["availability_percent"] = MetricReading(
                     current_value=uptime,
                     unit="%",
@@ -1466,6 +1503,12 @@ class CachedGCPMetricsService:
                     bucket_seconds=cloud_metrics.uptime_percent.bucket_seconds or 60,
                     timestamps=cloud_metrics.uptime_percent.timestamps,
                 )
+
+        api_success = None
+        if not reading_dict["availability_percent"].available:
+            api_success = await self.get_reading_for_definition(
+                API_SUCCESS_DEFINITION, filters, target_project, effective_env
+            )
 
         # Calculate Peak from maximum CPU
         if not reading_dict["peak_usage_percent"].available or reading_dict["peak_usage_percent"].current_value == 0:
@@ -1485,6 +1528,7 @@ class CachedGCPMetricsService:
         return SlaMetrics(
             environment=effective_env,
             timestamp=datetime.now(timezone.utc),
+            api_success_percent=api_success,
             **reading_dict,
         )
 

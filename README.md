@@ -54,7 +54,7 @@ cp -n .env.example .env
 ```
 
 - **GCP** — configure `GCP_PROJECT_ID` ou `GCP_PROJECT_MAP` para projetos separados por ambiente. O backend usa Application Default Credentials (ADC) para Monitoring e Logging. Para diagnosticar a conexão, execute `.venv/bin/python scripts/check_gcp.py --diagnose`.
-- **Qdrant** — configure `QDRANT_URL` e, quando exigida, `QDRANT_API_KEY`. Para homologação e desenvolvimento, use os sufixos `_STAGING` e `_DEV`. A contagem de coleções aparece em **Banco de dados → Todos os serviços**, no modo **Real**.
+- **Qdrant** — configure `QDRANT_URL` com a URL base da API REST e, quando exigida, `QDRANT_API_KEY` com uma chave de leitura. Para homologação e desenvolvimento, use os sufixos `_STAGING` e `_DEV`. Na aba **Qdrant**, no modo **Real**, o cartão mostra o total de coleções visíveis e permite consultar estado, otimizador, segmentos e contagens aproximadas de pontos e vetores indexados de uma coleção. O escopo permite selecionar ambiente e coleção. O indicador de disponibilidade reflete a última tentativa de listar as coleções. As leituras são pontuais, com coleta a cada 60 s e horário em UTC. A seção de performance usa o histograma de buscas e consultas REST de `/metrics`. As contagens e a latência média são acumuladas no endpoint configurado desde o início do processo.
 - **Redis** — o cache é opcional. Para ativar, inicie o Redis com `docker compose up -d redis` e defina `REDIS_ENABLED=true` no `.env`.
 
 Reinicie o backend após editar o `.env`. Consulte o [inventário de métricas](METRIC_SOURCES.md) para detalhes sobre dados disponíveis.

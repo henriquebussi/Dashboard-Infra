@@ -24,12 +24,15 @@ from schemas import (
     DashboardMetricsPayload,
     Environment,
     MetricThresholdConfig,
+    QdrantCollectionMetrics,
+    QdrantCollections,
+    QdrantPerformance,
     TimePeriod,
     UserRBACContext,
     UserRole,
 )
 from security import get_current_user, require_role
-from services import governance
+from services import governance, qdrant_service
 from services.metrics_store import metrics_store
 
 router = APIRouter()
@@ -352,6 +355,25 @@ async def get_audit_logs(
 
 
 @router.get("/qdrant/metrics")
-async def qdrant_metrics(env: Environment = Environment.PROD, user: UserRBACContext = Depends(get_current_user)):
-    from services.qdrant_service import collection_count
-    return {"provider": "Qdrant", "collections": await collection_count(env)}
+async def qdrant_metrics(
+    env: Environment = Environment.PROD,
+    user: UserRBACContext = Depends(get_current_user),
+) -> QdrantCollections:
+    return await qdrant_service.get_collections(env)
+
+
+@router.get("/qdrant/metrics/collection")
+async def qdrant_collection_metrics(
+    name: str,
+    env: Environment = Environment.PROD,
+    user: UserRBACContext = Depends(get_current_user),
+) -> QdrantCollectionMetrics:
+    return await qdrant_service.get_collection_metrics(env, name)
+
+
+@router.get("/qdrant/metrics/performance")
+async def qdrant_performance(
+    env: Environment = Environment.PROD,
+    user: UserRBACContext = Depends(get_current_user),
+) -> QdrantPerformance:
+    return await qdrant_service.get_performance(env)

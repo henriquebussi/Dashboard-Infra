@@ -53,20 +53,20 @@ export function AccountManager({email, onSignOut}: {email?: string; onSignOut: (
     }
   }
 
-  const field = 'w-full rounded-md border border-[#cfddd3] bg-white p-2';
+  const field = 'w-full rounded-md border border-border bg-card p-2';
   return <section className="space-y-2 text-sm">
     <div className="flex items-center justify-between gap-2">
       <h3 className="font-semibold">Usuários</h3>
       <Button size="sm" variant="outline" disabled={busy || !accounts} onClick={() => edit(null)}>Adicionar</Button>
     </div>
     {accounts === null && !error && <p role="status">Carregando usuários…</p>}
-    <ul className="divide-y divide-[#e5ebe7]">
+    <ul className="divide-y divide-border">
       {accounts?.map(account => <li key={account.email} className="flex items-center justify-between gap-2 py-2">
         <span className="min-w-0 break-words">{account.email}<span className="block text-xs text-muted-foreground">{roleLabels[account.role]}</span></span>
         <Button size="sm" variant="ghost" disabled={busy} aria-label={`Editar ${account.email}`} onClick={() => edit(account)}>Editar</Button>
       </li>)}
     </ul>
-    {draft && <form onSubmit={submit} className="space-y-2 rounded-md bg-[#f1f7f3] p-3">
+    {draft && <form onSubmit={submit} className="space-y-2 rounded-md bg-accent p-3">
       <fieldset disabled={busy} className="space-y-2">
         <legend className="font-semibold">{original ? 'Editar usuário' : 'Novo usuário'}</legend>
         <label className="block">E-mail
@@ -88,7 +88,7 @@ export function AccountManager({email, onSignOut}: {email?: string; onSignOut: (
         </div>
       </fieldset>
     </form>}
-    {error && <p role="alert" className="text-red-700">{error}</p>}
+    {error && <p role="alert" className="text-danger">{error}</p>}
     {saved && <p role="status">Usuário salvo.</p>}
   </section>;
 }

@@ -458,8 +458,30 @@ export function getCatalogSeries(env: Environment, period: Period, type: string,
   return apiFetch<CatalogPage>(`/gcp/catalog/series?${params}`, { signal });
 }
 
+export interface QdrantCollections {
+  provider: string;
+  collections: number;
+  collection_names: string[];
+  observed_at: string;
+}
+
+export interface QdrantCollectionMetrics {
+  name: string;
+  observed_at: string;
+  status: string | null;
+  optimizer_status: string | null;
+  points_count: number | null;
+  indexed_vectors_count: number | null;
+  segments_count: number | null;
+}
+
 export function fetchQdrantMetrics(env: Environment, signal: AbortSignal) {
-  return apiFetch<{provider: string; collections: number}>(`/qdrant/metrics?env=${env}`, {signal});
+  return apiFetch<QdrantCollections>(`/qdrant/metrics?env=${env}`, { signal });
+}
+
+export function fetchQdrantCollectionMetrics(env: Environment, name: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ env, name });
+  return apiFetch<QdrantCollectionMetrics>(`/qdrant/metrics/collection?${params}`, { signal });
 }
 
 export function getSession() {
@@ -541,4 +563,14 @@ export function saveAccount(account: DashboardAccount, password: string, origina
     method: original ? 'PUT' : 'POST',
     body: JSON.stringify({...account, password: password || undefined}),
   });
+}
+
+export interface QdrantPerformance {
+  observed_at: string;
+  responses: number;
+  average_latency_ms: number | null;
+}
+
+export function fetchQdrantPerformance(env: Environment, signal: AbortSignal) {
+  return apiFetch<QdrantPerformance>(`/qdrant/metrics/performance?env=${env}`, { signal });
 }

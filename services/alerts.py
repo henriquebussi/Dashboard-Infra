@@ -24,8 +24,12 @@ def evaluate_local_alerts(
     sections = {"database": database, "cloud": cloud, "storage": storage,
                 "processing": processing, "tokens": tokens, "sla": sla}
     actions = {
-        "database.cpu_io_percent": ("database.cpu-io", "Scale database tier or optimize slow queries causing CPU saturation."),
-        "database.active_connections": ("database.connections", "Increase Cloud SQL connection pool limits or enable connection pooling (PgBouncer)."),
+        "database.cpu_io_percent": ("database.cpu-io", "Revise no Query Insights as consultas com maior consumo de CPU. Confira o plano de execução antes de redimensionar a instância."),
+        "database.active_connections": ("database.connections", "Compare as conexões abertas com o limite da instância e revise o tamanho do pool de conexões da aplicação."),
+        "database.locks": ("database.locks", "Identifique as transações que mantêm bloqueios de linha e revise sua duração."),
+        "database.slow_queries_count": ("database.slow-queries", "Abra as consultas lentas e confira o plano de execução e os índices das consultas recorrentes."),
+        "database.avg_response_time_ms": ("database.response-time", "Compare a latência no Query Insights com o volume de consultas e examine as consultas mais lentas."),
+        "database.replication_lag_seconds": ("database.replication", "Verifique a carga da réplica e se há transações longas atrasando a aplicação das alterações."),
         "cloud.cpu_percent": ("cloud.cpu", "Scale out Compute Engine instance group or investigate runaway processes."),
         "cloud.uptime_percent": ("cloud.uptime", "Investigate VM node reboots and zone availability incidents."),
         "storage.bucket_volume_usage_percent": ("storage.buckets", "Enforce object lifecycle rules or archive cold objects to Nearline/Coldline."),

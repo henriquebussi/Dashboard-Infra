@@ -9,25 +9,25 @@ export function DataSourceBadge({
 }) {
   if (dataMode === 'mock') {
     return (
-      <div className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-[#596a60] md:justify-end">
-        <span className="h-1.5 w-1.5 rounded-full bg-[#bd493c]" />
-        Modo demonstração · <span className="text-[#9aa49e]">dados mock</span>
+      <div className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground md:justify-end">
+        <span className="h-1.5 w-1.5 rounded-full bg-danger" />
+        Modo demonstração · <span className="text-muted-foreground">dados mock</span>
       </div>
     );
   }
   if (overviewResult.loading && !overviewResult.stale) {
     return (
-      <div className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-[#596a60] md:justify-end">
-        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#c2832b]" />
+      <div className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground md:justify-end">
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-warning" />
         Conectando à API…
       </div>
     );
   }
   if (overviewResult.error) {
     return (
-      <div className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-[#596a60] md:justify-end">
-        <span className="h-1.5 w-1.5 rounded-full bg-[#bd493c]" />
-        Backend indisponível · <span className="text-[#9aa49e]">Sem dados reais</span>
+      <div className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground md:justify-end">
+        <span className="h-1.5 w-1.5 rounded-full bg-danger" />
+        {overviewResult.data ? 'GCP · Último resumo disponível' : 'GCP · Dados indisponíveis'}
       </div>
     );
   }
@@ -35,20 +35,20 @@ export function DataSourceBadge({
     const liveGcp = overviewResult.data.data_source === 'gcp';
     const liveCached = overviewResult.data.data_source === 'cache';
     return (
-      <div className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-[#596a60] md:justify-end">
+      <div className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground md:justify-end">
         <span
           className={`h-1.5 w-1.5 rounded-full ${overviewResult.stale ? 'animate-pulse' : ''} ${
-            liveCached ? 'bg-[#c2832b]' : 'bg-[#4a9867]'
+            liveCached ? 'bg-warning' : 'bg-primary'
           }`}
         />
         {liveCached ? 'API + GCP em cache' : liveGcp ? 'API + GCP ao vivo' : overviewResult.data.data_source === 'unavailable' ? 'API conectada · sem amostras GCP nesta janela' : 'API conectada · dados do backend'}
-        {overviewResult.stale && <span className="text-[#9aa49e]">(atualizando)</span>}
+        {overviewResult.stale && <span className="text-muted-foreground">(atualizando)</span>}
       </div>
     );
   }
   return (
-    <div className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-[#596a60] md:justify-end">
-      <span className="h-1.5 w-1.5 rounded-full bg-[#bd493c]" />
+    <div className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground md:justify-end">
+      <span className="h-1.5 w-1.5 rounded-full bg-danger" />
       Sem dados reais
     </div>
   );

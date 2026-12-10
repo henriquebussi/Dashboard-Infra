@@ -11,7 +11,7 @@
  *   - Fetches the combined cache + GCP circuit-breaker health snapshot.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   fetchErrorLogs,
   fetchGcpHealth,
@@ -45,7 +45,7 @@ const POLL_MS = Number(import.meta.env.VITE_METRICS_POLL_MS ?? 30_000);
 interface AsyncState<T> {
   data: T | null;
   loading: boolean;
-  /** True when stale data is shown while a background refresh is in-flight */
+  /** True when a previous response is retained during or after a failed refresh. */
   stale: boolean;
   error: Error | null;
 }
@@ -56,12 +56,10 @@ export function useAsyncPoll<T>(
   deps: unknown[],
   enabled = true,
 ): AsyncState<T> & { refetch: () => void } {
-  const [state, setState] = useState<AsyncState<T>>({
-    data: null,
-    loading: enabled,
-    stale: false,
-    error: null,
-  });
+  // Associate data with its request scope before effects run after a filter change.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const scope = useMemo(() => ({}), [...deps, enabled]);
+  const [state, setState] = useState<(AsyncState<T> & { scope: object }) | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -77,31 +75,33 @@ export function useAsyncPoll<T>(
       const controller = new AbortController();
       abortRef.current = controller;
 
-      setState((prev) => ({
-        ...prev,
-        loading: !isBackground,
-        stale: isBackground && prev.data !== null,
-      }));
+      setState(previous => {
+        const data = previous?.scope === scope ? previous.data : null;
+        return {
+          scope, data,
+          loading: !isBackground || data === null,
+          stale: data !== null,
+          error: previous?.scope === scope ? previous.error : null,
+        };
+      });
 
       try {
         const data = await fetcher(controller.signal);
         if (!mountedRef.current || controller.signal.aborted) return;
-        setState({ data, loading: false, stale: false, error: null });
+        setState({ scope, data, loading: false, stale: false, error: null });
       } catch (err) {
         if (!mountedRef.current || controller.signal.aborted) return;
         const error = err instanceof Error ? err : new Error(String(err));
-        setState((prev) => ({
-          ...prev,
-          loading: false,
-          stale: false,
-          error,
-        }));
+        setState(previous => {
+          const data = previous?.scope === scope ? previous.data : null;
+          return { scope, data, loading: false, stale: data !== null, error };
+        });
       } finally {
         if (abortRef.current === controller) abortRef.current = null;
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [...deps, enabled],
+    [scope, enabled],
   );
 
   // Initial fetch + re-fetch when deps change.
@@ -109,7 +109,7 @@ export function useAsyncPoll<T>(
     mountedRef.current = true;
 
     if (!enabled) {
-      setState({ data: null, loading: false, stale: false, error: null });
+      setState(null);
       return () => {
         mountedRef.current = false;
         abortRef.current?.abort();
@@ -117,7 +117,6 @@ export function useAsyncPoll<T>(
       };
     }
 
-    setState({ data: null, loading: true, stale: false, error: null });
     execute(false);
 
     if (pollMs > 0) {
@@ -134,7 +133,7 @@ export function useAsyncPoll<T>(
   }, [execute, pollMs, enabled]);
 
   return {
-    ...state,
+    ...(state?.scope === scope ? state : { data: null, loading: enabled, stale: false, error: null }),
     refetch: () => {
       if (enabled) execute(false);
     },

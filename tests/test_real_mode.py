@@ -153,3 +153,131 @@ def test_export_includes_provenance(client: TestClient) -> None:
     assert "# Data Source" in text
     assert "Source" in text
     assert "Available" in text
+
+
+@pytest.mark.parametrize(
+    "uptime, expected, selected_type",
+    [
+        ([1.0, 0.0], 50.0, "monitoring.googleapis.com/uptime_check/check_passed"),
+        ([0.0], 0.0, "monitoring.googleapis.com/uptime_check/check_passed"),
+        ([], 100.0, "cloudsql.googleapis.com/database/up"),
+    ],
+)
+def test_sla_availability_uses_checks_before_cloudsql(monkeypatch, uptime, expected, selected_type):
+    from datetime import timedelta
+    from services.gcp_service import MetricPoint, MetricSeries
+
+    cache = MagicMock()
+
+    async def read_cache(*, fetcher, **_kwargs):
+        return await fetcher(), False
+
+    cache.get_or_fetch_with_meta = AsyncMock(side_effect=read_cache)
+    service = CachedGCPMetricsService("test-project", cache, project_map={"PROD": "test-project"})
+
+    async def query(*, metric_type, aligner, end_time, value_transform, **_kwargs):
+        if metric_type == "monitoring.googleapis.com/uptime_check/check_passed":
+            assert aligner == "ALIGN_FRACTION_TRUE"
+            samples = uptime
+        else:
+            assert metric_type == "cloudsql.googleapis.com/database/up"
+            assert aligner == "ALIGN_MEAN"
+            samples = [1.0]
+        return [MetricSeries(metric_type, "", "", "%", [
+            MetricPoint(end_time - timedelta(minutes=len(samples) - index), value_transform(value))
+            for index, value in enumerate(samples)
+        ])] if samples else []
+
+    monkeypatch.setattr(service._gcp, "query_metric", query)
+    reading = asyncio.run(service.get_reading_for_definition(
+        METRIC_DEFINITIONS["sla.availability_percent"],
+        DashboardFilterParams(), "test-project", Environment.PROD,
+    ))
+    assert reading.available
+    assert reading.current_value == expected
+    assert reading.gcp_metric_types == [selected_type]
+
+
+@pytest.mark.parametrize("success, failed, expected", [(9, 91, 9.0), (0, 20, 0.0), (20, 0, 100.0), (0, 0, None)])
+def test_sla_falls_back_to_weighted_api_success(monkeypatch, success, failed, expected):
+    from datetime import timedelta
+    from services.gcp_service import MetricPoint, MetricSeries
+
+    cache = MagicMock()
+
+    async def read_cache(*, fetcher, **_kwargs):
+        return await fetcher(), False
+
+    cache.get_or_fetch_with_meta = AsyncMock(side_effect=read_cache)
+    service = CachedGCPMetricsService("test-project", cache, project_map={"PROD": "test-project"})
+
+    async def query(*, metric_type, aligner, reducer, end_time, extra_filter, group_by_fields, **_kwargs):
+        if metric_type != "serviceruntime.googleapis.com/api/request_count":
+            return []
+        assert (aligner, reducer) == ("ALIGN_SUM", "REDUCE_SUM")
+        assert 'resource.type="consumed_api"' in extra_filter
+        assert group_by_fields == ["metric.labels.response_code_class"]
+        return [
+            MetricSeries(metric_type, "", "", "1", [MetricPoint(end_time - timedelta(minutes=offset), value)],
+                         labels={"response_code_class": code})
+            for code, value, offset in [("2xx", success, 15), ("4xx", failed, 30)] if value
+        ]
+
+    monkeypatch.setattr(service._gcp, "query_metric", query)
+    monkeypatch.setattr(service._gcp, "get_slow_query_logs", AsyncMock(side_effect=RuntimeError))
+    filters = DashboardFilterParams()
+    cloud = asyncio.run(service.build_cloud_metrics(filters, "test-project", Environment.PROD))
+    database = asyncio.run(service.build_database_metrics(filters, "test-project", Environment.PROD))
+    sla = asyncio.run(service.build_sla_metrics(filters, "test-project", Environment.PROD, cloud, database))
+    assert not sla.availability_percent.available
+    if expected is None:
+        assert sla.api_success_percent is None or not sla.api_success_percent.available
+    else:
+        assert sla.api_success_percent.available
+        assert sla.api_success_percent.current_value == expected
+
+
+def test_overview_distinguishes_query_failure_from_empty_metrics(monkeypatch):
+    cache = MagicMock()
+
+    async def read_cache(*, fetcher, **_kwargs):
+        return await fetcher(), False
+
+    cache.get_or_fetch_with_meta = AsyncMock(side_effect=read_cache)
+    service = CachedGCPMetricsService("test-project", cache, project_map={"PROD": "test-project"})
+    definition = METRIC_DEFINITIONS["cloud.cpu_percent"]
+
+    def read(query):
+        monkeypatch.setattr(service._gcp, "query_metric", query)
+        return asyncio.run(service.get_reading_for_definition(
+            definition, DashboardFilterParams(), "test-project", Environment.PROD,
+        ))
+
+    failed = read(AsyncMock(side_effect=RuntimeError("internal connection detail")))
+    assert not failed.available
+    assert failed.metadata["collection_failed"] is True
+    assert "Falha na coleta" in failed.reason
+    assert "internal connection detail" not in failed.reason
+    empty = read(AsyncMock(return_value=[]))
+    assert not empty.available
+    assert empty.metadata["collection_failed"] is False
+    assert "Sem amostras" in empty.reason
+
+
+def test_slow_query_summary_filters_durations_and_reports_scan_limit(monkeypatch):
+    from types import SimpleNamespace
+    from services.log_service import GCPLogService
+
+    logging = GCPLogService("test-project")
+    entries = [
+        SimpleNamespace(payload=payload, timestamp=None, severity="INFO", resource=None, labels={})
+        for payload in ("duration: 499 ms", "duration: 500 ms", "duration: unrelated")
+    ]
+    client = MagicMock()
+    client.list_entries.return_value = iter(entries)
+    monkeypatch.setattr(logging, "_get_client", lambda: client)
+    result = asyncio.run(logging.get_slow_query_logs(threshold_ms=500, max_entries=2))
+    assert result.error is None
+    assert result.capped
+    assert result.total_count == 1
+    assert result.entries[0]["duration_ms"] == 500

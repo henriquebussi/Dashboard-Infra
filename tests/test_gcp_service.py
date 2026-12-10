@@ -218,3 +218,33 @@ def test_series_empty_dns_and_denial_are_distinct(monkeypatch, outcome, status):
     assert f'metric.type="{metric_type}"' in call["request"]["filter"]
     interval = call["request"]["interval"]
     assert interval.end_time - interval.start_time == timedelta(hours=1)
+
+
+def test_cloudsql_latency_uses_nonempty_distribution_mean_in_ms(monkeypatch):
+    from datetime import datetime, timezone
+    from unittest.mock import Mock
+    from google.cloud import monitoring_v3
+    from services.metric_registry import METRIC_DEFINITIONS
+
+    definition = METRIC_DEFINITIONS["database.avg_response_time_ms"]
+    end = datetime.now(timezone.utc)
+    samples = [
+        {"interval": {"end_time": end}, "value": {"distribution_value": {"count": 0}}},
+        {"interval": {"end_time": end}, "value": {"distribution_value": {"count": 4, "mean": 2500}}},
+    ]
+    client = Mock()
+    client.list_time_series.return_value = [
+        monitoring_v3.TimeSeries(value_type="DISTRIBUTION", points=samples),
+    ]
+    service = GCPMonitoringService(project_id="test-project")
+    monkeypatch.setattr(service, "_get_monitoring_client", lambda: client)
+
+    result = asyncio.run(service.query_metric(
+        definition.gcp_metric_types[0], period="1h", aligner=definition.aligner,
+        reducer=definition.reducer, value_transform=definition.value_transform,
+    ))
+
+    request = client.list_time_series.call_args.kwargs["request"]
+    assert request.aggregation.per_series_aligner.name == "ALIGN_DELTA"
+    assert request.aggregation.cross_series_reducer.name == "REDUCE_SUM"
+    assert [point.value for point in result[0].points] == [2.5]

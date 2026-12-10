@@ -88,7 +88,7 @@ export default function Login() {
   }
 
   return (
-    <main className="min-h-[100dvh] bg-[#f6f9f7] text-[#203329] lg:grid lg:grid-cols-[minmax(0,1.02fr)_minmax(0,1fr)]">
+    <main className="min-h-[100dvh] bg-background text-foreground lg:grid lg:grid-cols-[minmax(0,1.02fr)_minmax(0,1fr)]">
       <section className="relative hidden overflow-hidden bg-[#123d2c] px-12 py-11 text-white lg:flex lg:flex-col lg:justify-between xl:px-16 xl:py-14">
         <div
           aria-hidden
@@ -111,7 +111,7 @@ export default function Login() {
         />
 
         <div className="relative flex items-center gap-3">
-          <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-white ring-1 ring-inset ring-white/25">
+          <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-card ring-1 ring-inset ring-white/25">
             <img
               src={logoUrl}
               alt="Logo do Projeto CCD-SB100"
@@ -122,7 +122,7 @@ export default function Login() {
             <div className="font-display text-[16px] font-extrabold tracking-[-.045em]">
               CCD-SB100
             </div>
-            <div className="text-[11px] font-medium text-white/55">
+            <div className="text-[11px] font-medium text-white/75">
               Pesquisa agrícola com IA
             </div>
           </div>
@@ -151,7 +151,7 @@ export default function Login() {
                   <div className="text-[13px] font-semibold text-white/92">
                     {title}
                   </div>
-                  <div className="mt-0.5 text-[12px] leading-relaxed text-white/48">
+                  <div className="mt-0.5 text-[12px] leading-relaxed text-white/75">
                     {description}
                   </div>
                 </div>
@@ -160,7 +160,7 @@ export default function Login() {
           </div>
         </div>
 
-        <div className="relative flex items-center gap-5 border-t border-white/10 pt-5 text-[11px] text-white/45">
+        <div className="relative flex items-center gap-5 border-t border-white/10 pt-5 text-[11px] text-white/75">
           <span className="inline-flex items-center gap-1.5">
             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300/80" />
             99,96% de disponibilidade
@@ -176,7 +176,7 @@ export default function Login() {
       <section className="flex min-h-[100dvh] flex-col px-5 py-6 sm:px-8 lg:px-12">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5 lg:invisible">
-            <div className="h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-white ring-1 ring-[#dbe5de]">
+            <div className="h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-card ring-1 ring-border">
               <img
                 src={logoUrl}
                 alt="Logo do Projeto CCD-SB100"
@@ -184,30 +184,30 @@ export default function Login() {
               />
             </div>
             <div>
-              <div className="font-display text-[14px] font-extrabold tracking-[-.045em] text-[#203329]">
+              <div className="font-display text-[14px] font-extrabold tracking-[-.045em] text-foreground">
                 CCD-SB100
               </div>
-              <div className="text-[10px] font-medium text-[#7f8c85]">
+              <div className="text-[10px] font-medium text-muted-foreground">
                 Pesquisa agrícola com IA
               </div>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e0e9e3] bg-white px-2.5 py-1 text-[10px] font-semibold text-[#6c7b72]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#4a9867]" />
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[10px] font-semibold text-muted-foreground">
+            <span className="h-1.5 w-1.5 rounded-full bg-primary" />
             Ambiente seguro
           </span>
         </div>
 
         <div className="flex flex-1 items-center justify-center py-10">
-          <div className="w-full max-w-[396px] animate-in fade-in slide-in-from-bottom-2 duration-500">
+          <div className="w-full max-w-[396px]">
             <div className="mb-7">
-              <div className="font-mono text-[10px] font-medium uppercase tracking-[.17em] text-[#829188]">
+              <div className="font-mono text-[10px] font-medium uppercase tracking-[.17em] text-muted-foreground">
                 Acesso ao dashboard
               </div>
-              <h2 className="mt-2 font-display text-[28px] font-extrabold leading-tight tracking-[-.05em] text-[#1d3027] sm:text-[31px]">
+              <h2 className="mt-2 font-display text-[28px] font-extrabold leading-tight tracking-[-.05em] text-foreground sm:text-[31px]">
                 Bem-vindo de volta
               </h2>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-[#75827a]">
+              <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
                 Entre para acessar o dashboard do Projeto CCD-SB100.
               </p>
             </div>
@@ -216,12 +216,12 @@ export default function Login() {
               <div>
                 <label
                   htmlFor="email"
-                  className="mb-1.5 block font-mono text-[10px] font-medium uppercase tracking-[.13em] text-[#65776b]"
+                  className="mb-1.5 block font-mono text-[10px] font-medium uppercase tracking-[.13em] text-muted-foreground"
                 >
                   E-mail
                 </label>
                 <div className="relative">
-                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#93a198]" />
+                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <input
                     id="email"
                     type="email"
@@ -233,7 +233,7 @@ export default function Login() {
                     }}
                     placeholder="voce@instituicao.br"
                     aria-invalid={Boolean(error)}
-                    className="h-11 w-full rounded-lg border border-[#dbe5de] bg-white pl-10 pr-3.5 text-[13px] text-[#203329] shadow-[0_1px_2px_rgba(29,48,39,.03)] outline-none transition-colors placeholder:text-[#a6b1aa] focus:border-[#8ab7a0] focus:ring-2 focus:ring-[#1f684a]/12"
+                    className="h-11 w-full rounded-lg border border-border bg-card pl-10 pr-3.5 text-[13px] text-foreground shadow-[0_1px_2px_rgba(29,48,39,.03)] outline-none transition-colors placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/12"
                   />
                 </div>
               </div>
@@ -241,12 +241,12 @@ export default function Login() {
               <div>
                 <label
                   htmlFor="password"
-                  className="mb-1.5 block font-mono text-[10px] font-medium uppercase tracking-[.13em] text-[#65776b]"
+                  className="mb-1.5 block font-mono text-[10px] font-medium uppercase tracking-[.13em] text-muted-foreground"
                 >
                   Senha
                 </label>
                 <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#93a198]" />
+                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <input
                     id="password"
                     type={showPassword ? 'text' : 'password'}
@@ -258,7 +258,7 @@ export default function Login() {
                     }}
                     placeholder="Digite sua senha"
                     aria-invalid={Boolean(error)}
-                    className="h-11 w-full rounded-lg border border-[#dbe5de] bg-white pl-10 pr-11 text-[13px] text-[#203329] shadow-[0_1px_2px_rgba(29,48,39,.03)] outline-none transition-colors placeholder:text-[#a6b1aa] focus:border-[#8ab7a0] focus:ring-2 focus:ring-[#1f684a]/12"
+                    className="h-11 w-full rounded-lg border border-border bg-card pl-10 pr-11 text-[13px] text-foreground shadow-[0_1px_2px_rgba(29,48,39,.03)] outline-none transition-colors placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/12"
                   />
                   <button
                     type="button"
@@ -266,7 +266,7 @@ export default function Login() {
                     aria-label={
                       showPassword ? 'Ocultar senha' : 'Mostrar senha'
                     }
-                    className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-[#93a198] transition-colors hover:bg-[#f0f5f1] hover:text-[#4f6b5b]"
+                    className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-muted-foreground"
                   >
                     {showPassword ? (
                       <EyeOff className="h-4 w-4" />
@@ -280,7 +280,7 @@ export default function Login() {
               {error && (
                 <div
                   role="alert"
-                  className="rounded-lg border border-[#f0c9c3] bg-[#fff4f2] px-3 py-2.5 text-[12px] font-medium text-[#a83c30]"
+                  className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2.5 text-[12px] font-medium text-danger"
                 >
                   {error}
                 </div>
@@ -289,7 +289,7 @@ export default function Login() {
               <Button
                 type="submit"
                 disabled={submitting !== null}
-                className="h-11 w-full rounded-lg bg-[#1f684a] text-[13px] font-semibold text-white shadow-[0_6px_16px_rgba(31,104,74,.18)] hover:bg-[#1a5b40]"
+                className="h-11 w-full rounded-lg text-[13px] font-semibold"
               >
                 {submitting === 'manual' ? (
                   <>
@@ -314,7 +314,7 @@ export default function Login() {
               </Button>
             </form>
 
-            <p className="mt-8 text-center font-mono text-[9px] uppercase tracking-[.14em] text-[#a3aea7]">
+            <p className="mt-8 text-center font-mono text-[9px] uppercase tracking-[.14em] text-muted-foreground">
               © 2026 CCD-SB100
             </p>
           </div>

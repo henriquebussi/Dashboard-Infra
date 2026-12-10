@@ -51,7 +51,7 @@ export function HeaderActions({user, initials, alerts, scope, onSelect, onSignOu
     return () => document.removeEventListener('pointerdown', closeOutside);
   }, [openPanel]);
 
-  const panel = 'absolute right-0 top-full z-50 mt-2 max-h-[65dvh] w-[min(22rem,calc(100vw-6rem))] overflow-auto rounded-lg border border-[#dce6df] bg-white p-4 shadow-lg';
+  const panel = 'absolute right-0 top-full z-50 mt-2 max-h-[65dvh] w-[min(22rem,calc(100vw-6rem))] overflow-auto rounded-lg border border-border bg-card p-4 shadow-lg';
   return <div ref={actions} className="relative flex items-center gap-2.5" onKeyDown={event => {
     if (event.key !== 'Escape' || !openPanel) return;
     actions.current?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.focus();
@@ -60,7 +60,7 @@ export function HeaderActions({user, initials, alerts, scope, onSelect, onSignOu
 
     {sessionRole === 'INFRA_ADMIN' && <>
       <Button type="button" variant="ghost" aria-label="Usuários" aria-expanded={usersOpen} aria-controls={usersId}
-        onClick={() => setOpenPanel(usersOpen ? null : 'users')} className="h-9 gap-1.5 px-2 text-[#326b4d]">
+        onClick={() => setOpenPanel(usersOpen ? null : 'users')} className="h-9 gap-1.5 px-2 text-primary">
         <Users size={16} aria-hidden="true" /> <span className="hidden sm:inline">Usuários</span>
       </Button>
       <section id={usersId} hidden={!usersOpen} className={panel}>
@@ -72,20 +72,20 @@ export function HeaderActions({user, initials, alerts, scope, onSelect, onSignOu
           aria-expanded={notificationsOpen} aria-controls={notificationId}
           onClick={() => setOpenPanel(notificationsOpen ? null : 'notifications')}
           aria-label={`Notificações · ${alerts.length} alertas ativos`}
-          className="relative h-9 w-9 text-[#69796f] hover:bg-[#f0f5f1]">
+          className="relative h-9 w-9 text-muted-foreground hover:bg-muted">
           <Bell className="h-[17px] w-[17px]" aria-hidden="true" />
-          {alerts.length > 0 && <span className="absolute right-1 top-0 rounded-full bg-[#286b4c] px-1 text-[9px] text-white">{alerts.length}</span>}
+          {alerts.length > 0 && <span className="absolute right-1 top-0 rounded-full bg-primary px-1 text-[9px] text-primary-foreground">{alerts.length}</span>}
         </Button>
       <section id={notificationId} hidden={!notificationsOpen} className={panel}>
-        <h2 className="font-semibold text-[#203329]">Notificações</h2>
+        <h2 className="font-semibold text-foreground">Notificações</h2>
         <p className="mb-2 text-xs text-muted-foreground">Alertas ativos · {scope}</p>
         {!alerts.length && <p className="text-sm text-muted-foreground">Nenhum alerta ativo no escopo atual.</p>}
-        <ul className="divide-y divide-[#e5ebe7]">
+        <ul className="divide-y divide-border">
           {alerts.map(alert => <li key={`${alert.sectionId}.${alert.id}`}>
-            <button type="button" className="w-full rounded-md p-3 text-left text-sm hover:bg-[#f0f5f1]"
+            <button type="button" className="w-full rounded-md p-3 text-left text-sm hover:bg-muted"
               onClick={() => { setOpenPanel(null); onSelect(alert); }}>
-              <span className="block font-semibold text-[#203329]">{alert.label} · {alert.value}</span>
-              <span className={alert.severity === 'critical' ? 'text-red-700 dark:text-red-300' : 'text-amber-800 dark:text-amber-300'}>
+              <span className="block font-semibold text-foreground">{alert.label} · {alert.value}</span>
+              <span className={alert.severity === 'critical' ? 'text-danger' : 'text-warning'}>
                 {alert.severity === 'critical' ? 'Crítico' : 'Atenção'} · {alert.section}
               </span>
               {alert.action && <span className="block text-muted-foreground">{alert.action}</span>}
@@ -93,16 +93,16 @@ export function HeaderActions({user, initials, alerts, scope, onSelect, onSignOu
           </li>)}
         </ul>
       </section>
-    <span className="hidden h-7 w-px bg-[#e6ece8] sm:block" />
+    <span className="hidden h-7 w-px bg-muted sm:block" />
         <button type="button" aria-label="Abrir perfil" aria-expanded={profileOpen} aria-controls={profileId}
           onClick={() => setOpenPanel(profileOpen ? null : 'profile')}
           data-testid="text-team-avatar"
-          className="flex h-8 w-8 items-center justify-center rounded-full border border-[#d7e5dc] bg-[#eff6f1] text-[10px] font-bold tracking-wide text-[#326b4d] hover:bg-[#e0eee5]">
+          className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-accent text-[10px] font-bold tracking-wide text-primary hover:bg-accent">
           {initials}
         </button>
       <section id={profileId} hidden={!profileOpen} className={panel}>
-        <h2 className="mb-3 font-semibold text-[#203329]">Meu perfil</h2>
-        <dl className="grid gap-2 break-words rounded-lg bg-[#f1f7f3] p-4 text-sm">
+        <h2 className="mb-3 font-semibold text-foreground">Meu perfil</h2>
+        <dl className="grid gap-2 break-words rounded-lg bg-accent p-4 text-sm">
           <div><dt className="font-semibold">Nome</dt><dd>{user?.name}</dd></div>
           <div><dt className="font-semibold">E-mail</dt><dd>{user?.email}</dd></div>
           <div><dt className="font-semibold">Permissão</dt><dd aria-live="polite">{role}</dd></div>

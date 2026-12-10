@@ -72,17 +72,17 @@ export function MetricThresholdEditor({metricName, unit, onSaved}: {
   }
 
   if (!admin) return null;
-  const field = 'w-full rounded-md border border-[#cfddd3] bg-white p-2';
+  const field = 'w-full rounded-md border border-border bg-card p-2';
   return <>
     <button type="button" aria-expanded={open} aria-controls={panelId}
       onClick={() => open ? setOpen(false) : void openEditor()}
-      className="inline-flex items-center gap-2 rounded-md border text-sm border-[#cbdcd1] bg-white px-3 py-1.5 font-medium text-[#286b4c]">
+      className="inline-flex items-center gap-2 rounded-md border text-sm border-border bg-card px-3 py-1.5 font-medium text-primary">
       <Settings2 size={15} aria-hidden="true" /> Configurar limites
     </button>
     <MetricThresholdHistory metricName={metricName} revision={revision} />
-    <div id={panelId} hidden={!open} className="order-last w-full space-y-2 rounded-lg border border-[#dce6df] bg-[#f5f8f6] p-3 text-sm">
-      <h3 className="font-semibold text-[#286b4c]">Limites de alerta</h3>
-      <p className="text-xs text-[#52665a]">A regra é aplicada à métrica em todos os ambientes com dados reais.{unit && ` Unidade de avaliação: ${unit}.`}</p>
+    <div id={panelId} hidden={!open} className="order-last w-full space-y-2 rounded-lg border border-border bg-background p-3 text-sm">
+      <h3 className="font-semibold text-primary">Limites de alerta</h3>
+      <p className="text-xs text-muted-foreground">A regra é aplicada à métrica em todos os ambientes com dados reais.{unit && ` Unidade de avaliação: ${unit}.`}</p>
       {loaded ? <form onSubmit={submit} className="space-y-2" onChange={() => setSaved(false)}>
         <fieldset disabled={saving} className="grid gap-2 sm:grid-cols-3">
           <label>Comparação
@@ -97,12 +97,12 @@ export function MetricThresholdEditor({metricName, unit, onSaved}: {
             <input className={field} type="number" step="any" required value={critical} onChange={event => setCritical(event.target.value)} />
           </label>
         </fieldset>
-        <button type="submit" disabled={saving} className="rounded-md bg-[#286b4c] px-3 py-1.5 font-medium text-white disabled:opacity-60">
+        <button type="submit" disabled={saving} className="rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground disabled:opacity-60">
           {saving ? 'Salvando…' : 'Salvar limites'}
         </button>
       </form> : error ? <button type="button" onClick={openEditor} className="underline">Tentar novamente</button> : <p role="status">Carregando limites…</p>}
-      {error && <p role="alert" className="text-red-700">{error}</p>}
-      {saved && <p role="status" className="text-[#286b4c]">Limites salvos.</p>}
+      {error && <p role="alert" className="text-danger">{error}</p>}
+      {saved && <p role="status" className="text-primary">Limites salvos.</p>}
     </div>
   </>;
 }

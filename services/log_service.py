@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
@@ -102,6 +103,7 @@ class GCPLogService:
             try:
                 client = self._get_client()
                 entries: List[Dict[str, Any]] = []
+                scanned = 0
                 # Fetch up to max_entries + 1 to detect capping
                 for entry in client.list_entries(
                     resource_names=[f"projects/{self.project_id}"],
@@ -110,16 +112,19 @@ class GCPLogService:
                     max_results=max_entries + 1,
                     page_size=min(max_entries + 1, 100),
                 ):
+                    scanned += 1
                     duration_ms: Optional[float] = None
                     text = getattr(entry, "payload", "") or ""
                     if isinstance(text, str) and "duration:" in text:
                         try:
                             after = text.split("duration:")[1].strip()
-                            duration_ms = float(after.split()[0])
+                            value, unit, *_ = after.split()
+                            if unit == "ms":
+                                duration_ms = float(value)
                         except (IndexError, ValueError):
                             pass
 
-                    if duration_ms is not None and duration_ms < threshold_ms:
+                    if duration_ms is None or not math.isfinite(duration_ms) or duration_ms < threshold_ms:
                         continue
 
                     entries.append(
@@ -133,7 +138,7 @@ class GCPLogService:
                         }
                     )
 
-                is_capped = len(entries) > max_entries
+                is_capped = scanned > max_entries
                 final_entries = entries[:max_entries]
 
                 return BoundedLogResult(

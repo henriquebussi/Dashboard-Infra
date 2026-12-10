@@ -36,6 +36,7 @@ const ui = load('src/features/dashboard/MetricCard.tsx', {
   './ApexChart': { ApexChart: function ApexChart(props) { chartCalls.push(props); return { type: 'Chart', props }; } },
   './mock-data': mock,
   './SourceDot': source,
+  './metricPresentation': load('src/features/dashboard/metricPresentation.ts'),
 });
 function expand(tree) {
   if (Array.isArray(tree)) return tree.map(expand);
@@ -158,4 +159,144 @@ test('demonstration sparkline applies the environment multiplier once', () => {
   render(metric, 0.5);
   assert.equal(chartCalls.length, 1);
   assert.ok(chartCalls[0].series[0].values.every(value => value === 5));
+});
+
+test('GCP availability distinguishes measured uptime from returned telemetry', () => {
+  const point = { timestamp: '2026-12-03T23:00:00Z', value: 0 };
+  const cpu = inputReading({ unit: '%', available: true, source: 'gcp', time_series: [point] });
+  const payload = { data_source: 'gcp', cloud: { cpu_percent: cpu } };
+  assert.equal(overview.getOverviewAvailability(payload), null);
+  assert.equal(overview.getOverviewTelemetryStatus(payload), 'gcp');
+  assert.equal(overview.getOverviewTelemetryStatus({ ...payload, data_source: 'demo' }), null);
+  assert.equal(overview.getOverviewTelemetryStatus({ ...payload, cloud: { cpu_percent: { ...cpu, source: 'cache' } } }), 'cache');
+  assert.equal(overview.getOverviewTelemetryStatus({ ...payload, cloud: { cpu_percent: { ...cpu, source: 'estimated' } } }), null);
+  assert.equal(overview.getOverviewTelemetryStatus({ data_source: 'gcp' }), null);
+  const measured = { ...payload, sla: { availability_percent: { ...cpu, current_value: 0 } } };
+  assert.equal(overview.getOverviewAvailability(measured), '0%');
+});
+
+test('API success accepts measured zero and cached percentages, but rejects demo and unavailable values', () => {
+  const rate = inputReading({ unit: '%', available: true, source: 'gcp' });
+  const payload = reading => ({ data_source: 'gcp', sla: { api_success_percent: reading } });
+  assert.equal(overview.getOverviewApiSuccess(payload(rate))?.current_value, 0);
+  const cached = inputReading({ ...rate, current_value: 60.06, source: 'cache' });
+  assert.equal(overview.getOverviewApiSuccess(payload(cached))?.source, 'cache');
+  assert.equal(overview.getOverviewApiSuccess(payload({ ...rate, available: false })), null);
+  assert.equal(overview.getOverviewApiSuccess({ ...payload(rate), data_source: 'demo' }), null);
+});
+
+test('collection status distinguishes retained readings, missing data and successful refresh', () => {
+  const status = load('src/features/dashboard/CollectionStatus.tsx',
+    { './metricPresentation': { formatSampleTime: () => '03/12/2026, 16:07:50' } });
+  const props = { loading: false, stale: true, error: new Error('network'),
+    hasData: true, observedAt: '2026-12-03T16:07:50Z', refetch() {} };
+  assert.match(text(status.CollectionStatus(props)), /Dados desatualizados/);
+  assert.match(text(status.CollectionStatus(props)), /Falha na atualização/);
+  assert.match(text(status.CollectionStatus(props)), /03\/12\/2026/);
+  assert.match(text(status.CollectionStatus(props)), /Tentar novamente/);
+  assert.match(text(status.CollectionStatus({ ...props, hasData: false, observedAt: undefined })), /Dados indisponíveis/);
+  assert.match(text(status.CollectionStatus({ ...props, stale: false, error: null })), /Coleta concluída/);
+});
+
+test('overview identifies provider collection failures separately from empty or unconfigured metrics', () => {
+  const reading = inputReading({ metadata: { collection_failed: true } });
+  const payload = { data_source: 'gcp', cloud: { cpu_percent: reading, memory_percent: inputReading() } };
+  assert.equal(overview.countOverviewCollectionFailures(payload), 1);
+  assert.equal(overview.countOverviewCollectionFailures({ ...payload, data_source: 'demo' }), 0);
+});
+
+test('slow-query readings identify Cloud Logging and keep the reference period visible', () => {
+  const payload = { active_alerts: [], data_source: 'gcp', database: {
+    slow_queries_count: inputReading({ unit: 'count', available: true, source: 'gcp',
+      metadata: { provider: 'Cloud Logging' } }),
+  } };
+  const metric = overview.applyOverviewToSections(mock.sections, payload)
+    .find(section => section.id === 'database').metrics.find(metric => metric.provider === 'Cloud Logging');
+  const rendered = text(render(metric));
+  assert.match(rendered, /Cloud Logging/);
+  assert.match(rendered, /Período\s+24h/);
+  assert.doesNotMatch(rendered, /Cloud Monitoring/);
+});
+
+test('database attention exposes the action attached to the backend alert ID', () => {
+  const payload = { data_source: 'gcp', database: {
+    cpu_io_percent: inputReading({ unit: '%', current_value: 91, available: true, source: 'gcp', status: 'CRITICAL' }),
+  }, active_alerts: [{ metric_id: 'database.cpu-io', suggested_action: 'Analise as consultas com maior consumo de CPU.' }] };
+  const metric = overview.applyOverviewToSections(mock.sections, payload)
+    .find(section => section.id === 'database').metrics.find(metric => metric.id === 'cpu-io');
+  assert.equal(metric.action, 'Analise as consultas com maior consumo de CPU.');
+});
+
+test('a healthy real reading does not inherit a demo action', () => {
+  const payload = { data_source: 'gcp', active_alerts: [], database: {
+    cpu_io_percent: cpuReading([30, 40, 45]),
+  } };
+  const sql = overview.applyOverviewToSections(mock.sections, payload).find(section => section.id === 'database');
+  assert.equal(sql.metrics.find(metric => metric.id === 'cpu-io').action, undefined);
+});
+
+function assess(payload, realMode = true) {
+  const { assessRecommendations } = load('src/features/dashboard/recommendations.ts', { '@/lib/overview': overview });
+  return assessRecommendations(overview.applyOverviewToSections(mock.sections, payload), payload, realMode);
+}
+
+function cpuReading(values, patch = {}) {
+  return inputReading({ available: true, source: 'gcp', current_value: values.at(-1) ?? 82, unit: '%',
+    time_series: values.map((value, index) => ({ timestamp: `2026-11-18T1${index}:00:00Z`, value })), ...patch });
+}
+
+test('the default assessment tolerates isolated peaks and flags repeated pressure from partial data', () => {
+  const payload = cpu => ({ data_source: 'gcp', active_alerts: [], cloud: { cpu_percent: cpu } });
+  assert.equal(assess(payload(cpuReading([42, 43, 96]))).length, 0);
+  assert.equal(assess(payload(cpuReading([82, 86]))).length, 0);
+  const [recommendation] = assess(payload(cpuReading([86, 43, 82], { source: 'cache' })));
+  assert.equal(recommendation.metric.id, 'cpu');
+  assert.equal(recommendation.metric.value, '82%');
+  assert.equal(recommendation.metric.source, 'cache');
+  assert.equal(recommendation.kind, 'monitoring');
+  assert.match(recommendation.evidence, /80%.*2 das 3/);
+});
+
+test('an existing alert wins over a capacity check for the same metric and needs no time series', () => {
+  const payload = { data_source: 'gcp', active_alerts: [
+    { metric_id: 'cloud.cpu', suggested_action: 'Confira a carga das VMs.' },
+  ], cloud: { cpu_percent: cpuReading([85, 90, 92], { status: 'WARNING' }) },
+  database: { active_connections: inputReading({ available: true, source: 'gcp', status: 'CRITICAL', current_value: 900 }) } };
+  const recommendations = assess(payload);
+  assert.equal(recommendations.length, 2);
+  assert.equal(recommendations[0].metric.id, 'connections');
+  assert.equal(recommendations[1].kind, 'warning');
+  assert.equal(recommendations[1].action, 'Confira a carga das VMs.');
+});
+
+test('unavailable readings only yield advice when a collection failure is recorded', () => {
+  const payload = { data_source: 'gcp', active_alerts: [], cloud: {
+    cpu_percent: cpuReading([85, 90, 92], { available: false, source: 'unavailable', status: 'CRITICAL',
+      metadata: { collection_failed: true } }),
+    memory_percent: cpuReading([85, 90, 92], { source: 'estimated', status: 'CRITICAL' }),
+    estimated_cost_usd: inputReading(),
+  } };
+  const recommendations = assess(payload);
+  assert.equal(recommendations.length, 1);
+  assert.equal(recommendations[0].metric.id, 'cpu');
+  assert.equal(recommendations[0].kind, 'collection');
+  assert.equal(recommendations[0].metric.value, 'Indisponível');
+  assert.equal(assess({ ...payload, data_source: 'demo' }).length, 0);
+  assert.equal(assess(null).length, 0);
+  assert.ok(assess(null, false).some(item => item.metric.id === 'cpu-io'));
+});
+
+test('recurring event counts suggest investigation across SQL, jobs and Vertex AI', () => {
+  for (const [category, field, id] of [
+    ['database', 'slow_queries_count', 'slow-queries'],
+    ['processing', 'failure_counts', 'failures'],
+    ['tokens', 'rate_limit_breaches', 'rate-limits'],
+  ]) {
+    const payload = values => ({ data_source: 'gcp', active_alerts: [],
+      [category]: { [field]: cpuReading(values, { unit: 'count' }) } });
+    assert.equal(assess(payload([0, 0, 150])).length, 0);
+    const [item] = assess(payload([150, 0, 2]));
+    assert.equal(item.metric.id, id);
+    assert.match(item.evidence, /2 das 3/);
+  }
 });

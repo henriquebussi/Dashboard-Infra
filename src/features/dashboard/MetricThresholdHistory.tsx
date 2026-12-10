@@ -31,19 +31,19 @@ export function MetricThresholdHistory({metricName, revision}: {metricName: stri
 
   return <>
     <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(value => !value)}
-      className="inline-flex items-center gap-2 rounded-md border border-[#cbdcd1] bg-white px-3 py-1.5 text-sm font-medium text-[#286b4c]">
+      className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-3 py-1.5 text-sm font-medium text-primary">
       <History size={15} aria-hidden="true" /> Histórico de alterações
     </button>
     <div id={panelId} hidden={!open}
-      className="order-last w-full rounded-md border border-[#cfddd3] bg-white px-3 py-2 text-sm">
+      className="order-last w-full rounded-md border border-border bg-card px-3 py-2 text-sm">
       {status === 'loading' && <p role="status">Carregando histórico…</p>}
       {status === 'error' && <p role="alert">Não foi possível carregar o histórico. Feche e abra para tentar novamente.</p>}
       {status === 'ready' && <>
         {!entries.length && <p>Nenhuma alteração registrada nesta página.</p>}
-        <ul className="divide-y divide-[#e8eeea]">
+        <ul className="divide-y divide-border">
           {entries.map(entry => <li key={entry.log_id} className="py-2">
             <p className="font-medium">{entry.user_id} · {entry.action_type === 'THRESHOLD_CREATE' ? 'Criou a regra' : 'Atualizou a regra'}</p>
-            <time className="text-xs text-[#52665a]" dateTime={entry.timestamp}>{new Date(entry.timestamp).toLocaleString('pt-BR')}</time>
+            <time className="text-xs text-muted-foreground" dateTime={entry.timestamp}>{new Date(entry.timestamp).toLocaleString('pt-BR')}</time>
             <p>Antes · {describeRule(entry.previous_value)}</p>
             <p>Depois · {describeRule(entry.new_value)}</p>
           </li>)}

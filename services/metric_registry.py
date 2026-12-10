@@ -40,6 +40,23 @@ class MetricDefinition:
     unavailable_reason: Optional[str] = None
     description: str = ""
     window_seconds: Optional[int] = None
+    candidate_aligners: Dict[str, str] = field(default_factory=dict)
+    average_over_period: bool = False
+    resource_filter_label: Optional[str] = None
+
+
+API_SUCCESS_DEFINITION = MetricDefinition(
+    id="sla.api_success_percent",
+    category="sla",
+    field_name="api_success_percent",
+    gcp_metric_types=["serviceruntime.googleapis.com/api/request_count"],
+    aligner="ALIGN_SUM",
+    reducer="REDUCE_SUM",
+    unit="%",
+    group_by_fields=["metric.labels.response_code_class"],
+    filter_template='resource.type="consumed_api"',
+    description="Share of observed API responses classified as 2xx",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -54,14 +71,13 @@ METRIC_DEFINITIONS: Dict[str, MetricDefinition] = {
         field_name="qps",
         gcp_metric_types=[
             "cloudsql.googleapis.com/database/mysql/queries",
-            "cloudsql.googleapis.com/database/postgresql/transaction_count",
-            "cloudsql.googleapis.com/database/queries",
+            "cloudsql.googleapis.com/database/postgresql/statements_executed_count",
         ],
         aligner="ALIGN_RATE",
         reducer="REDUCE_SUM",
         unit="queries/sec",
         group_by_fields=["resource.labels.database_id"],
-        description="Queries or transactions executed per second across managed DB instances",
+        description="Queries or statements executed per second across managed DB instances",
     ),
     "database.active_connections": MetricDefinition(
         id="database.active_connections",
@@ -69,7 +85,7 @@ METRIC_DEFINITIONS: Dict[str, MetricDefinition] = {
         field_name="active_connections",
         gcp_metric_types=[
             "cloudsql.googleapis.com/database/network/connections",
-            "cloudsql.googleapis.com/database/connections",
+            "cloudsql.googleapis.com/database/postgresql/num_backends",
         ],
         aligner="ALIGN_MEAN",
         reducer="REDUCE_SUM",
@@ -81,15 +97,12 @@ METRIC_DEFINITIONS: Dict[str, MetricDefinition] = {
         id="database.locks",
         category="database",
         field_name="locks",
-        gcp_metric_types=[
-            "cloudsql.googleapis.com/database/mysql/innodb_row_lock_waits",
-            "cloudsql.googleapis.com/database/mysql/innodb_row_lock_time",
-        ],
-        aligner="ALIGN_MEAN",
+        gcp_metric_types=["cloudsql.googleapis.com/database/mysql/innodb/row_lock_waits_count"],
+        aligner="ALIGN_SUM",
         reducer="REDUCE_SUM",
         unit="count",
         group_by_fields=["resource.labels.database_id"],
-        description="Number of database sessions actively waiting on row or table locks",
+        description="InnoDB row-lock waits counted in each aggregation interval",
     ),
     "database.slow_queries_count": MetricDefinition(
         id="database.slow_queries_count",
@@ -100,19 +113,23 @@ METRIC_DEFINITIONS: Dict[str, MetricDefinition] = {
         reducer="REDUCE_SUM",
         unit="count",
         group_by_fields=["resource.labels.database_id"],
-        description="Count of executed queries exceeding latency threshold (>1000ms)",
+        description="Count of logged queries with duration of at least 500 ms",
     ),
     "database.avg_response_time_ms": MetricDefinition(
         id="database.avg_response_time_ms",
         category="database",
         field_name="avg_response_time_ms",
-        gcp_metric_types=[],
-        aligner="ALIGN_PERCENTILE_95",
-        reducer="REDUCE_MEAN",
+        gcp_metric_types=[
+            "dbinsights.googleapis.com/aggregate/latencies",
+            "cloudsql.googleapis.com/database/postgresql/insights/aggregate/latencies",
+        ],
+        aligner="ALIGN_DELTA",
+        reducer="REDUCE_SUM",
         unit="ms",
-        group_by_fields=["resource.labels.database_id"],
-        unavailable_reason="Cloud SQL query count does not measure query latency; configure a latency metric or log-based measurement",
-        description="Query execution duration in milliseconds, when a latency source is configured",
+        resource_filter_label="resource_id",
+        value_transform=lambda microseconds: microseconds / 1000,
+        unavailable_reason="Sem amostras de latência do Query Insights nesta janela.",
+        description="Mean duration from the merged query latency distribution for each interval",
     ),
     "database.cpu_io_percent": MetricDefinition(
         id="database.cpu_io_percent",
@@ -501,13 +518,18 @@ METRIC_DEFINITIONS: Dict[str, MetricDefinition] = {
         category="sla",
         field_name="availability_percent",
         gcp_metric_types=[
+            "monitoring.googleapis.com/uptime_check/check_passed",
             "cloudsql.googleapis.com/database/up",
         ],
+        candidate_aligners={
+            "monitoring.googleapis.com/uptime_check/check_passed": "ALIGN_FRACTION_TRUE",
+        },
         aligner="ALIGN_MEAN",
         reducer="REDUCE_MEAN",
         unit="%",
-        value_transform=lambda v: min(100.0, max(0.0, round(v * 100.0, 2) if v <= 1.0 else round(v, 2))),
-        description="Rolling service availability percentage against target uptime SLA",
+        average_over_period=True,
+        value_transform=lambda ratio: ratio * 100.0,
+        description="Average observed uptime of monitored targets over the selected period",
     ),
     "sla.error_counts_4xx_5xx": MetricDefinition(
         id="sla.error_counts_4xx_5xx",

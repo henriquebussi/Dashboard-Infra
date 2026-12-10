@@ -403,7 +403,8 @@ export function applyOverviewToSections(
       if (!reading) return metric;
 
       const alert = overview.active_alerts.find(
-        (item) => item.metric_id === `${section.id}.${METRIC_KEYS[section.id]?.[metric.id]}`,
+        (item) => item.metric_id === `${section.id}.${metric.id}` ||
+          item.metric_id === `${section.id}.${METRIC_KEYS[section.id]?.[metric.id]}`,
       );
 
       const isAvailable = reading.available !== false;
@@ -422,10 +423,12 @@ export function applyOverviewToSections(
         change: isAvailable ? formatChange(reading) : '—',
         trend: isAvailable ? trendOf(reading) : 'flat',
         severity: isAvailable ? severityOf(reading) : undefined,
-        action: alert?.suggested_action ?? (isAvailable ? metric.action : undefined),
+        action: isAvailable ? alert?.suggested_action ?? (source === 'demo' ? metric.action : undefined) : undefined,
         isLive: true,
         available: isAvailable,
         source,
+        provider: source !== 'demo' && typeof reading.metadata.provider === 'string'
+          ? reading.metadata.provider : undefined,
         reason: reading.reason ?? null,
         timestamps:
           reading.timestamps && reading.timestamps.length > 0
@@ -458,11 +461,40 @@ export function applyOverviewToSections(
 /** Convenience accessor for the platform availability KPI. */
 export function getOverviewAvailability(overview: OverviewResponse | null): string | null {
   const reading = getCategoryReading(overview, 'sla', 'availability_percent');
-  return reading ? formatMetricValue(reading) : null;
+  return reading && reading.available !== false && reading.source !== 'unavailable' ? formatMetricValue(reading) : null;
 }
 
 /** Convenience accessor for the platform availability change KPI. */
 export function getOverviewAvailabilityChange(overview: OverviewResponse | null): string | null {
   const reading = getCategoryReading(overview, 'sla', 'availability_percent');
   return reading ? formatChange(reading) : null;
+}
+
+export function getOverviewApiSuccess(overview: OverviewResponse | null): MetricReadingDto | null {
+  if (overview?.data_source === 'demo') return null;
+  const reading = getCategoryReading(overview, 'sla', 'api_success_percent');
+  return reading?.available && (reading.source === 'gcp' || reading.source === 'cache') ? reading : null;
+}
+
+/** Reports sample provenance independently of the availability percentage. */
+export function getOverviewTelemetryStatus(overview: OverviewResponse | null): 'gcp' | 'cache' | null {
+  if (!overview || overview.data_source === 'demo') return null;
+  let hasCachedSamples = false;
+  for (const [section, fields] of Object.entries(METRIC_KEYS)) {
+    for (const key of Object.values(fields)) {
+      const reading = getCategoryReading(overview, section, key);
+      if (!reading?.available || !reading.time_series.length) continue;
+      if (reading.source === 'gcp') return 'gcp';
+      if (reading.source === 'cache') hasCachedSamples = true;
+    }
+  }
+  return hasCachedSamples ? 'cache' : null;
+}
+
+export function countOverviewCollectionFailures(overview: OverviewResponse | null): number {
+  if (!overview || overview.data_source === 'demo') return 0;
+  const failed = Object.entries(METRIC_KEYS).flatMap(([section, fields]) =>
+    Object.values(fields).filter(key => getCategoryReading(overview, section, key)?.metadata.collection_failed === true),
+  );
+  return failed.length + Number(getCategoryReading(overview, 'sla', 'api_success_percent')?.metadata.collection_failed === true);
 }

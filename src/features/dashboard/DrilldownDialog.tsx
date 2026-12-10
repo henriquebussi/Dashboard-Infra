@@ -122,9 +122,9 @@ export function DrilldownDialog({
                 Detalhes da métrica
               </span>
               <div className="ml-auto flex items-center gap-2">
-                <SourceBadge source={metric.source ?? (realMode ? 'gcp' : 'demo')} />
+                <SourceBadge provider={metric.provider} source={metric.source ?? (realMode ? 'gcp' : 'demo')} />
                 {metric.severity && (
-                  <Badge className={metric.severity === 'critical' ? 'rounded-sm border border-[#f1c6c0] bg-[#fff1ef] text-[#a83c30] dark:border-red-900 dark:bg-red-950 dark:text-red-200' : 'rounded-sm border border-[#efd8a8] bg-[#fff8e8] dark:border-amber-900 dark:bg-amber-950 text-[#916315] dark:text-amber-200'}>
+                  <Badge className={metric.severity === 'critical' ? 'rounded-sm border border-danger/30 bg-danger/10 text-danger' : 'rounded-sm border border-warning/30 bg-warning/10 text-warning'}>
                     {severityLabel}
                   </Badge>
                 )}
@@ -159,6 +159,14 @@ export function DrilldownDialog({
               </div>
             )}
           </div>
+          {metric.action && (
+            <div className="mt-4 rounded-lg border border-border bg-accent/60 p-3.5">
+              <h3 className="flex items-center gap-2 text-sm font-semibold">
+                <Lightbulb aria-hidden="true" className="h-4 w-4 text-primary" /> Recomendação
+              </h3>
+              <p className="mt-1.5 text-sm leading-relaxed">{metric.action}</p>
+            </div>
+          )}
         </div>
 
         {/* Navigation Tabs */}
@@ -201,7 +209,7 @@ export function DrilldownDialog({
               </div>
 
               {metric.resources.length > 0 ? (
-                <div className="divide-y divide-[#edf1ee] rounded-lg border border-border">
+                <div className="divide-y divide-border rounded-lg border border-border">
                   {metric.resources.map((resource, index) => (
                     <div
                       key={resource.name}
@@ -213,10 +221,10 @@ export function DrilldownDialog({
                           <span
                             className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                               resource.severity === 'critical'
-                                ? 'bg-[#bd493c]'
+                                ? 'bg-danger'
                                 : resource.severity === 'warning'
-                                  ? 'bg-[#bd8b2c]'
-                                  : 'bg-[#5d9b78]'
+                                  ? 'bg-warning'
+                                  : 'bg-primary'
                             }`}
                           />
                           <span className="truncate">{resource.name}</span>
@@ -226,7 +234,7 @@ export function DrilldownDialog({
                         )}
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
-                        {resource.severity && <CircleAlert className="h-3.5 w-3.5 text-[#b68124]" />}
+                        {resource.severity && <CircleAlert className="h-3.5 w-3.5 text-warning" />}
                         <span className="font-mono text-xs font-medium text-foreground">{resource.value}</span>
                       </div>
                     </div>
@@ -249,7 +257,7 @@ export function DrilldownDialog({
                   <div className="max-h-40 overflow-y-auto rounded-lg border border-border bg-card p-2 text-xs">
                     <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                       {gcpResourcesResult.data.slice(0, 8).map((res) => (
-                        <div key={res.name} className="flex items-center justify-between rounded border border-border bg-white px-2.5 py-1.5">
+                        <div key={res.name} className="flex items-center justify-between rounded border border-border bg-card px-2.5 py-1.5">
                           <div className="min-w-0">
                             <div className="truncate font-medium text-foreground">{res.name}</div>
                             <div className="text-[9px] text-muted-foreground">{res.service} · {res.region}</div>
@@ -269,10 +277,10 @@ export function DrilldownDialog({
                 <div className="mb-3 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <h3 className="text-[11px] font-bold uppercase tracking-[.12em] text-muted-foreground">
-                      Consultas Cloud SQL (&gt; 500 ms)
+                      Consultas Cloud SQL (≥ 500 ms)
                     </h3>
                     {slowQueriesResult.data?.capped && (
-                      <Badge className="border-[#efd8a8] bg-[#fff8e8] dark:border-amber-900 dark:bg-amber-950 text-[9px] font-bold text-[#916315] dark:text-amber-200">
+                      <Badge className="border-warning/30 bg-warning/10 text-[9px] font-bold text-warning">
                         Amostra Bounded (50 registros)
                       </Badge>
                     )}
@@ -285,7 +293,7 @@ export function DrilldownDialog({
                 {slowQueriesResult.loading ? (
                   <div className="py-8 text-center text-xs text-muted-foreground">Carregando logs do Cloud SQL…</div>
                 ) : slowQueriesResult.error ? (
-                  <div className="rounded-lg border border-[#f3d3cf] bg-[#fff6f5] dark:border-red-900 dark:bg-red-950 p-4 text-xs text-[#a03d32] dark:text-red-200">
+                  <div className="rounded-lg border border-danger/30 bg-danger/10 p-4 text-xs text-danger">
                     <div className="font-semibold">Não foi possível carregar consultas lentas</div>
                     <div className="mt-1 text-[11px]">{slowQueriesResult.error.message}</div>
                   </div>
@@ -300,13 +308,13 @@ export function DrilldownDialog({
                           <th className="px-3 py-2">Consulta SQL</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#edf1ee] bg-white">
+                      <tbody className="divide-y divide-border bg-card">
                         {slowQueriesResult.data.entries.map((item, idx) => (
                           <tr key={idx} className="hover:bg-card">
                             <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-muted-foreground">
                               {formatLogTimestamp(item.timestamp)}
                             </td>
-                            <td className="whitespace-nowrap px-3 py-2 font-mono font-semibold text-[#bd493c] dark:text-red-300">
+                            <td className="whitespace-nowrap px-3 py-2 font-mono font-semibold text-danger">
                               {item.duration_ms !== null ? `${item.duration_ms} ms` : '—'}
                             </td>
                             <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-muted-foreground">
@@ -337,7 +345,7 @@ export function DrilldownDialog({
                       Consumo de Tokens & Predições
                     </h3>
                     {(tokenUsageResult.data?.capped || tokenUsageResult.data?.estimated) && (
-                      <Badge className="border-[#efd8a8] bg-[#fff8e8] dark:border-amber-900 dark:bg-amber-950 text-[9px] font-bold text-[#916315] dark:text-amber-200">
+                      <Badge className="border-warning/30 bg-warning/10 text-[9px] font-bold text-warning">
                         Amostra Bounded
                       </Badge>
                     )}
@@ -350,7 +358,7 @@ export function DrilldownDialog({
                 {tokenUsageResult.loading ? (
                   <div className="py-8 text-center text-xs text-muted-foreground">Carregando telemetria de tokens…</div>
                 ) : tokenUsageResult.error ? (
-                  <div className="rounded-lg border border-[#f3d3cf] bg-[#fff6f5] dark:border-red-900 dark:bg-red-950 p-4 text-xs text-[#a03d32] dark:text-red-200">
+                  <div className="rounded-lg border border-danger/30 bg-danger/10 p-4 text-xs text-danger">
                     <div className="font-semibold">Erro ao recuperar logs de tokens</div>
                     <div className="mt-1 text-[11px]">{tokenUsageResult.error.message}</div>
                   </div>
@@ -365,7 +373,7 @@ export function DrilldownDialog({
                           <th className="px-3 py-2">Detalhes</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#edf1ee] bg-white">
+                      <tbody className="divide-y divide-border bg-card">
                         {tokenUsageResult.data.entries.map((item, idx) => (
                           <tr key={idx} className="hover:bg-card">
                             <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-muted-foreground">
@@ -404,7 +412,7 @@ export function DrilldownDialog({
                       Stream de Logs de Erro (severity &gt;= ERROR)
                     </h3>
                     {(gcpErrorsResult.data?.capped || gcpErrorsResult.data?.estimated) && (
-                      <Badge className="border-[#efd8a8] bg-[#fff8e8] dark:border-amber-900 dark:bg-amber-950 text-[9px] font-bold text-[#916315] dark:text-amber-200">
+                      <Badge className="border-warning/30 bg-warning/10 text-[9px] font-bold text-warning">
                         Estimated / Limite de Logs Atingido
                       </Badge>
                     )}
@@ -417,18 +425,18 @@ export function DrilldownDialog({
                 {gcpErrorsResult.loading ? (
                   <div className="py-8 text-center text-xs text-muted-foreground">Buscando logs de erro no Cloud Logging…</div>
                 ) : gcpErrorsResult.error ? (
-                  <div className="rounded-lg border border-[#f3d3cf] bg-[#fff6f5] dark:border-red-900 dark:bg-red-950 p-4 text-xs text-[#a03d32] dark:text-red-200">
+                  <div className="rounded-lg border border-danger/30 bg-danger/10 p-4 text-xs text-danger">
                     <div className="font-semibold">Erro ao consultar Cloud Logging</div>
                     <div className="mt-1 text-[11px]">{gcpErrorsResult.error.message}</div>
                   </div>
                 ) : gcpErrorsResult.data && gcpErrorsResult.data.entries.length > 0 ? (
                   <div className="max-h-[320px] overflow-y-auto rounded-lg border border-border">
-                    <div className="divide-y divide-[#edf1ee]">
+                    <div className="divide-y divide-border">
                       {gcpErrorsResult.data.entries.map((entry, idx) => (
                         <div key={idx} className="p-3 text-xs hover:bg-card">
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
-                              <Badge className="border-[#f1c6c0] bg-[#fff1ef] dark:border-red-900 dark:bg-red-950 dark:text-red-200 text-[9px] font-bold uppercase text-[#a83c30]">
+                              <Badge className="border-danger/30 bg-danger/10 text-[9px] font-bold uppercase text-danger">
                                 {entry.severity}
                               </Badge>
                               <span className="font-mono text-[10px] text-muted-foreground">
@@ -454,18 +462,6 @@ export function DrilldownDialog({
               </TabsContent>
             )}
           </Tabs>
-
-          {/* Action Callout */}
-          {metric.action && (
-            <div className="mt-4 rounded-lg border border-border bg-muted p-3.5">
-              <div className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
-                <Lightbulb className="h-3.5 w-3.5" /> Ação sugerida
-              </div>
-              <div className="mt-1.5 pl-[22px] text-[12px] leading-relaxed text-muted-foreground">
-                {metric.action} para restaurar uma margem saudável nos recursos afetados.
-              </div>
-            </div>
-          )}
 
           {/* Footer actions */}
           <div className="mt-5 flex justify-end pb-5">
