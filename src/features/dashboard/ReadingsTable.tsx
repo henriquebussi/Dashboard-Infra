@@ -12,8 +12,8 @@ type Props = {
 
 export function ReadingsTable({ environment, period, readings, metricCount, overviewResult }: Props) {
   return (
-    <section className="overflow-x-auto px-4 py-4 md:px-7">
-      <h2 className="font-semibold">Leituras no período · {environment} · {period}</h2>
+    <section className="min-w-0 rounded-lg border border-border bg-card p-4">
+      <h2 className="text-base font-semibold">Leituras no período · {environment} · {period}</h2>
       <p role="status" className="mb-3 text-sm text-muted-foreground">
         {overviewResult.loading && !overviewResult.stale ? 'Carregando leituras…'
           : overviewResult.error ? (overviewResult.data ? 'Dados desatualizados · exibindo as últimas leituras.' : 'Falha ao carregar as leituras.')

@@ -1,4 +1,4 @@
-import { ArrowRight, Lightbulb } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SourceBadge } from './SourceDot';
 import type { Recommendation } from './recommendations';
@@ -24,7 +24,7 @@ function RecommendationList({ items, onSelect }: Pick<Props, 'items' | 'onSelect
   return (
     <ul className="divide-y divide-border">
       {items.map(item => (
-        <li key={`${item.sectionId}.${item.metric.id}`} className="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between md:px-5">
+        <li key={`${item.sectionId}.${item.metric.id}`} className="flex flex-col gap-2 px-4 py-3.5 md:px-5">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
               <h3 className="font-semibold">{item.metric.label}</h3>
@@ -37,7 +37,7 @@ function RecommendationList({ items, onSelect }: Pick<Props, 'items' | 'onSelect
               {' · '}{item.evidence}
             </p>
           </div>
-          <Button type="button" variant="outline" size="sm" className="min-h-9 shrink-0 self-start sm:self-center"
+          <Button type="button" variant="outline" size="sm" className="min-h-8 shrink-0 self-start"
             aria-label={`Ver indicador ${item.metric.label}`} onClick={() => onSelect(item)}>
             Ver indicador <ArrowRight aria-hidden="true" className="h-4 w-4" />
           </Button>
@@ -50,19 +50,15 @@ function RecommendationList({ items, onSelect }: Pick<Props, 'items' | 'onSelect
 export function RecommendationsPanel({ items, scope, emptyMessage, stale, collectionIssue, onSelect, onResetFilters }: Props) {
   const remaining = items.slice(3);
   return (
-    <section aria-labelledby="recommendations-heading" className="mb-5 overflow-hidden rounded-xl border border-border bg-card">
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border bg-accent/60 px-4 py-4 md:px-5">
-        <div className="flex min-w-0 items-start gap-3">
-          <Lightbulb aria-hidden="true" className="mt-1 h-5 w-5 shrink-0 text-primary" />
-          <div className="min-w-0">
-            <h2 id="recommendations-heading" className="text-lg font-semibold leading-tight">Recomendações</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{scope}</p>
-            <p className="mt-1 text-sm text-muted-foreground">Avaliação automática com base nas evidências disponíveis. Qualquer mudança depende de ação manual.</p>
-          </div>
+    <section aria-labelledby="recommendations-heading" className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
+      <header className="space-y-3 border-b border-border px-4 py-4">
+        <div className="min-w-0">
+          <h2 id="recommendations-heading" className="text-base font-semibold">Recomendações</h2>
+          <p className="mt-1 wrap-anywhere text-xs leading-relaxed text-muted-foreground">{scope}</p>
         </div>
         {onResetFilters && (
-          <Button type="button" variant="outline" size="sm" data-testid="button-reset-scope" onClick={onResetFilters}>
-            Limpar filtros de serviço e busca
+          <Button type="button" variant="link" size="sm" className="h-auto px-0 text-left" data-testid="button-reset-scope" onClick={onResetFilters}>
+            Limpar serviço e busca
           </Button>
         )}
       </header>

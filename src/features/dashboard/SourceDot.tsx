@@ -7,7 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
  * - `cache`             Redis cache hit (amber)
  * - `estimated`         Estimated calculation or bounded log stream (indigo)
  * - `unavailable`       Data missing, degraded, or unauthorized (gray)
- * - `demo` / `mock`     Local mock / demo dataset (red)
+ * - `demo` / `mock`     Local demonstration dataset (gray)
  */
 export type DataSource =
   | 'gcp'
@@ -32,7 +32,7 @@ interface SourceMetadata {
 
 const SOURCE_META: Record<DataSource, SourceMetadata> = {
   gcp: {
-    dot: 'bg-primary shadow-[0_0_0_3px_rgba(74,152,103,.14)]',
+    dot: 'bg-primary',
     dotBg: 'bg-primary',
     badgeBg: 'bg-accent',
     badgeText: 'text-primary',
@@ -41,7 +41,7 @@ const SOURCE_META: Record<DataSource, SourceMetadata> = {
     detail: 'Telemetria obtida em tempo real via GCP Cloud Monitoring.',
   },
   live: {
-    dot: 'bg-primary shadow-[0_0_0_3px_rgba(74,152,103,.14)]',
+    dot: 'bg-primary',
     dotBg: 'bg-primary',
     badgeBg: 'bg-accent',
     badgeText: 'text-primary',
@@ -50,7 +50,7 @@ const SOURCE_META: Record<DataSource, SourceMetadata> = {
     detail: 'Telemetria obtida em tempo real via GCP Cloud Monitoring.',
   },
   api: {
-    dot: 'bg-primary shadow-[0_0_0_3px_rgba(74,152,103,.14)]',
+    dot: 'bg-primary',
     dotBg: 'bg-primary',
     badgeBg: 'bg-accent',
     badgeText: 'text-primary',
@@ -59,7 +59,7 @@ const SOURCE_META: Record<DataSource, SourceMetadata> = {
     detail: 'Valores reais do backend GCP.',
   },
   cache: {
-    dot: 'bg-warning shadow-[0_0_0_3px_rgba(194,131,43,.16)]',
+    dot: 'bg-warning',
     dotBg: 'bg-warning',
     badgeBg: 'bg-warning/10',
     badgeText: 'text-warning',
@@ -68,7 +68,7 @@ const SOURCE_META: Record<DataSource, SourceMetadata> = {
     detail: 'Servido pelo cache Redis acelerado (<2s SLA).',
   },
   estimated: {
-    dot: 'bg-chart-5 shadow-[0_0_0_3px_rgba(99,102,241,.16)]',
+    dot: 'bg-chart-5',
     dotBg: 'bg-chart-5',
     badgeBg: 'bg-chart-5/15',
     badgeText: 'text-chart-5',
@@ -77,7 +77,7 @@ const SOURCE_META: Record<DataSource, SourceMetadata> = {
     detail: 'Métrica estimada por amostragem limitada ou cálculo local.',
   },
   unavailable: {
-    dot: 'bg-muted-foreground shadow-[0_0_0_3px_rgba(156,163,175,.14)]',
+    dot: 'bg-muted-foreground',
     dotBg: 'bg-muted-foreground',
     badgeBg: 'bg-muted dark:bg-muted',
     badgeText: 'text-muted-foreground dark:text-muted-foreground',
@@ -86,7 +86,7 @@ const SOURCE_META: Record<DataSource, SourceMetadata> = {
     detail: 'Métrica indisponível na infraestrutura GCP ou permissão ausente.',
   },
   offline: {
-    dot: 'bg-muted-foreground shadow-[0_0_0_3px_rgba(156,163,175,.14)]',
+    dot: 'bg-muted-foreground',
     dotBg: 'bg-muted-foreground',
     badgeBg: 'bg-muted dark:bg-muted',
     badgeText: 'text-muted-foreground dark:text-muted-foreground',
@@ -95,19 +95,19 @@ const SOURCE_META: Record<DataSource, SourceMetadata> = {
     detail: 'Nenhuma fonte real disponível para esta estatística.',
   },
   demo: {
-    dot: 'bg-danger shadow-[0_0_0_3px_rgba(189,73,60,.14)]',
-    dotBg: 'bg-danger',
-    badgeBg: 'bg-danger/10',
-    badgeText: 'text-danger',
+    dot: 'bg-muted-foreground',
+    dotBg: 'bg-muted-foreground',
+    badgeBg: 'bg-muted',
+    badgeText: 'text-muted-foreground',
     badgeLabel: 'Demo',
     label: 'Demo',
     detail: 'Dados sintéticos de demonstração.',
   },
   mock: {
-    dot: 'bg-danger shadow-[0_0_0_3px_rgba(189,73,60,.14)]',
-    dotBg: 'bg-danger',
-    badgeBg: 'bg-danger/10',
-    badgeText: 'text-danger',
+    dot: 'bg-muted-foreground',
+    dotBg: 'bg-muted-foreground',
+    badgeBg: 'bg-muted',
+    badgeText: 'text-muted-foreground',
     badgeLabel: 'Demo',
     label: 'Demo',
     detail: 'Dados sintéticos de demonstração.',

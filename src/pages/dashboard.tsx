@@ -1,3 +1,4 @@
+import { ProjectIdentity } from '@/components/project-identity';
 import { HeaderActions } from '@/features/dashboard/HeaderActions';
 import { CollectionStatus } from '@/features/dashboard/CollectionStatus';
 import { DataSourceBadge } from '@/features/dashboard/DataSourceBadge';
@@ -20,21 +21,16 @@ import { MetricExplorer } from '@/features/dashboard/MetricExplorer';
 import { useCallback, useMemo, useState } from 'react';
 import { useLocation } from 'wouter';
 import {
-  Activity,
   AlertTriangle,
   BrainCircuit,
-  CheckCircle2,
   Cloud,
-  Cpu,
   Database,
   HardDrive,
   LogOut,
   Search,
   ShieldCheck,
-  Sparkles,
   Workflow,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -73,8 +69,6 @@ import {
   getOverviewTelemetryStatus,
 } from '@/lib/overview';
 import { fetchQdrantMetrics, type Bucket } from '@/lib/api';
-
-const logoUrl = `${import.meta.env.BASE_URL}CCDSB100.jpg`;
 
 // ---------------------------------------------------------------------------
 // Data mode — real backend/GCP calls vs. local demo dataset
@@ -218,12 +212,6 @@ function Dashboard() {
 
   const liveHasSeries = overviewResult.data?.data_source === 'gcp';
 
-  const overviewSource: DataSource = !realMode
-    ? 'mock'
-    : overviewResult.data
-      ? 'api'
-      : 'offline';
-
   function sourceForMetric(metric: Metric): DataSource {
     if (!realMode) return 'mock';
     if (metric.isLive) return metric.source ?? 'api';
@@ -359,25 +347,12 @@ function Dashboard() {
         <a href="#dashboard-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:bg-card focus:px-4 focus:py-3 focus:text-card-foreground focus:ring-2 focus:ring-ring">
           Ir para o conteúdo do Dashboard
         </a>
-        <header className="border-b border-border bg-card">
+        <header className="border-t-4 border-t-primary border-b border-b-border bg-card">
           <div className="mx-auto flex max-w-[1480px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3.5 md:px-8">
-            <div className="flex min-w-0 items-center gap-3">
-              <div className="h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-card ring-1 ring-border">
-                <img src={logoUrl} width={36} height={36} alt="Logo do Projeto CCD-SB100" className="h-full w-full object-cover" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-display text-[15px] font-extrabold tracking-[-.045em] text-foreground">
-                    CCD-SB100
-                  </span>
-                  <span className="h-4 w-px bg-muted" />
-                  <span className="truncate text-[12px] font-medium text-muted-foreground">Dashboard DevOps</span>
-                </div>
-              </div>
-            </div>
-            <div className="relative flex w-full flex-wrap items-center justify-between gap-2 sm:static sm:w-auto sm:justify-end">
+            <ProjectIdentity />
+            <div className="relative flex w-full flex-wrap items-center justify-between gap-2 md:static md:w-auto md:justify-end">
               <div
-                className="flex shrink-0 items-center rounded-md border border-border bg-background p-0.5"
+                className="flex shrink-0 items-center rounded-md border border-border bg-muted p-0.5"
                 data-testid="data-mode-toggle"
                 role="group"
                 aria-label="Modo dos dados"
@@ -387,8 +362,8 @@ function Dashboard() {
                   onClick={() => handleDataModeChange('real')}
                   aria-pressed={realMode}
                   data-testid="button-data-mode-real"
-                  className={`h-7 rounded px-2.5 text-[10px] font-semibold transition-colors ${
-                    realMode ? 'bg-accent text-primary shadow-sm' : 'text-muted-foreground hover:bg-muted'
+                  className={`min-h-8 rounded px-2.5 text-xs font-medium motion-safe:transition-colors ${
+                    realMode ? 'bg-card text-primary ring-1 ring-inset ring-border' : 'text-muted-foreground hover:bg-muted'
                   }`}
                 >
                   Real
@@ -398,16 +373,16 @@ function Dashboard() {
                   onClick={() => handleDataModeChange('mock')}
                   aria-pressed={!realMode}
                   data-testid="button-data-mode-mock"
-                  className={`h-7 rounded px-2.5 text-[10px] font-semibold transition-colors ${
-                    !realMode ? 'bg-danger/10 text-danger shadow-sm' : 'text-muted-foreground hover:bg-muted'
+                  className={`min-h-8 rounded px-2.5 text-xs font-medium motion-safe:transition-colors ${
+                    !realMode ? 'bg-card text-primary ring-1 ring-inset ring-border' : 'text-muted-foreground hover:bg-muted'
                   }`}
                 >
                   Demonstração
                 </button>
               </div>
-              {!qdrantArea && <div className="hidden items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1.5 sm:flex">
+              {realMode && !qdrantArea && <div className="hidden items-center gap-2 px-2 text-xs xl:flex">
                 <span className={`h-2 w-2 rounded-full ${statusColor}`} />
-                <span className={`text-[10px] font-semibold ${statusTextColor}`}>{systemStatus}</span>
+                <span className={`font-medium ${statusTextColor}`}>{systemStatus}</span>
               </div>}
               <HeaderActions user={user} initials={initials} alerts={qdrantArea ? [] : flaggedMetrics}
                 scope={(qdrantArea ? [environment, 'Qdrant', selectedCollection] : [environment, period, service]).concat(realMode ? 'Real' : 'Demonstração').filter(Boolean).join(' · ')}
@@ -422,7 +397,7 @@ function Dashboard() {
                 onClick={handleSignOut}
                 data-testid="button-sign-out"
                 title="Sair"
-                className="h-9 w-9 text-muted-foreground hover:bg-muted"
+                className="hidden h-9 w-9 text-muted-foreground hover:bg-muted sm:inline-flex"
               >
                 <LogOut className="h-[16px] w-[16px]" />
                 <span className="sr-only">Sair</span>
@@ -433,35 +408,27 @@ function Dashboard() {
 
         <Tabs id="dashboard-content" tabIndex={-1} value={activeSection} onValueChange={changeArea}
           activationMode="manual" className="mx-auto max-w-[1480px] px-4 pb-10 md:px-8">
-          <section className="flex flex-col gap-5 pb-5 pt-7 md:flex-row md:items-end md:justify-between md:pt-8">
+          <section className="flex flex-col gap-3 pb-5 pt-7 sm:flex-row sm:items-end sm:justify-between md:pt-9">
             <div>
-              <div className="mb-2 flex items-center gap-2" data-testid="text-overview-environment">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-accent px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[.12em] text-primary">
-                  <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-                  {environment}
-                </span>
-              </div>
-              <h1 className="font-display text-[27px] font-extrabold leading-tight tracking-tight text-foreground md:text-[32px]">
-                Visão geral da plataforma
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+                Painel de infraestrutura
               </h1>
-              <p className="mt-1.5 max-w-[560px] text-sm leading-relaxed text-muted-foreground">
-                Monitoramento da infraestrutura de IA do Projeto CCD-SB100, uma pesquisa em agricultura apoiada pela
-                FAPESP.
+              <p className="mt-1 text-sm text-muted-foreground" data-testid="text-overview-environment">
+                {environment}{!qdrantArea && <> · {period}</>}
               </p>
             </div>
-            <div className="flex items-center justify-between gap-4 md:justify-end">
-              <div className="text-left md:text-right">
-                <div className="font-mono text-[10px] uppercase tracking-[.11em] text-muted-foreground">Fonte de dados</div>
-                {qdrantArea ? <Badge variant="secondary">{realMode ? 'API REST do Qdrant' : 'Demonstração'}</Badge> : <DataSourceBadge overviewResult={overviewResult} dataMode={dataMode} />}
-              </div>
+            <div className="sm:text-right">
+              <span className="sr-only">Fonte de dados</span>
+              {qdrantArea ? <p className="text-sm">{realMode ? 'API REST do Qdrant' : 'Demonstração'}</p>
+                : <DataSourceBadge overviewResult={overviewResult} dataMode={dataMode} />}
             </div>
           </section>
 
-          <div className="mb-3">
+          <div className="overflow-hidden rounded-t-lg border border-b-0 border-border bg-card">
             <TabsList
               aria-label="Áreas de monitoramento"
               data-testid="tabs-dashboard-sections"
-              className="h-auto w-full min-w-0 justify-start gap-1 overflow-x-auto rounded-lg border border-border bg-card p-1"
+              className="h-auto w-full min-w-0 justify-start gap-0 overflow-x-auto rounded-none bg-card px-2 py-0"
             >
               {[{ id: 'qdrant', title: 'Qdrant' }, ...sections].map((section) => {
                 const Icon = sectionIcons[section.id];
@@ -470,7 +437,7 @@ function Dashboard() {
                     key={section.id}
                     value={section.id}
                     data-testid={`tab-${section.id}`}
-                    className="min-h-10 min-w-max appearance-none gap-2 rounded-none border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm font-semibold text-muted-foreground focus-visible:ring-inset shadow-none data-[state=active]:border-primary hover:bg-muted data-[state=active]:bg-accent data-[state=active]:text-primary data-[state=active]:shadow-none disabled:opacity-35 md:px-4"
+                    className="min-h-12 min-w-max gap-2 rounded-none border-b-2 border-transparent bg-transparent px-3 py-3 text-sm text-muted-foreground shadow-none hover:bg-muted focus-visible:ring-inset data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-primary data-[state=active]:shadow-none md:px-4"
                   >
                     <Icon aria-hidden="true" className="h-3.5 w-3.5" />
                     {section.id === 'database' ? 'Cloud SQL' : section.title}
@@ -478,6 +445,31 @@ function Dashboard() {
                 );
               })}
             </TabsList>
+          </div>
+
+          <div className="mb-4 rounded-b-lg border border-border bg-card">
+            <FiltersBar
+              period={period}
+              setPeriod={value => { setSelection(null); setPeriod(value); }}
+              bucket={bucket}
+              setBucket={value => { setSelection(null); setBucket(value); }}
+              environment={environment}
+              realMode={realMode}
+              area={activeSection}
+              setEnvironment={value => { setSelection(null); setEnvironment(value); setCollection(''); }}
+              collectionScope={qdrantArea && realMode && names.length > 0 && (
+                <label className="flex min-w-0 items-center gap-2 text-xs font-medium">Coleção
+                  <select className="h-9 w-44 max-w-full truncate rounded-md border border-input bg-card px-2.5 focus-visible:outline-2 focus-visible:outline-ring" value={selectedCollection}
+                    onChange={event => setCollection(event.target.value)}>
+                    {names.map(name => <option key={name}>{name}</option>)}
+                  </select>
+                </label>
+              )}
+              service={service}
+              setService={setService}
+              search={search}
+              setSearch={setSearch}
+            />
           </div>
 
           {realMode && !qdrantArea && (
@@ -521,300 +513,207 @@ function Dashboard() {
               </div>
             )}
 
-          <div className="mb-4 rounded-xl border border-border bg-card">
-            <FiltersBar
-              period={period}
-              setPeriod={value => { setSelection(null); setPeriod(value); }}
-              bucket={bucket}
-              setBucket={value => { setSelection(null); setBucket(value); }}
-              environment={environment}
-              realMode={realMode}
-              area={activeSection}
-              setEnvironment={value => { setSelection(null); setEnvironment(value); setCollection(''); }}
-              collectionScope={qdrantArea && realMode && names.length > 0 && (
-                <label className="flex min-w-0 items-center gap-2 text-xs font-medium">Coleção
-                  <select className="h-9 w-44 max-w-full truncate rounded-md border border-input bg-card px-2.5 focus-visible:outline-2 focus-visible:outline-ring" value={selectedCollection}
-                    onChange={event => setCollection(event.target.value)}>
-                    {names.map(name => <option key={name}>{name}</option>)}
-                  </select>
-                </label>
-              )}
-              service={service}
-              setService={setService}
-              search={search}
-              setSearch={setSearch}
-            />
-          </div>
-
-          <RecommendationsPanel
-            key={assessmentScope}
-            items={recommendations}
-            scope={assessmentScope}
-            emptyMessage={qdrantArea ? qdrantAssessment : overviewAssessment}
-            stale={overviewCollectionFailed && overviewResult.stale}
-            collectionIssue={assessmentIssue}
-            onSelect={({ sectionId, metric, action }) => setSelection({ sectionId, metricId: metric.id, action })}
-            onResetFilters={!qdrantArea && (service !== ALL_SERVICES || search.trim()) ? () => {
-              setService(ALL_SERVICES);
-              setSearch('');
-            } : undefined}
-          />
-
-          <section aria-label="Resumo operacional" className={qdrantArea
-            ? 'mb-5' : 'mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4'}>
-            {!qdrantArea && <Card className="gap-0 rounded-lg border-border bg-accent py-0 shadow-none">
-              <CardContent className="flex items-center justify-between gap-3 p-4">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-md bg-card text-primary">
-                    <CheckCircle2 className="h-[17px] w-[17px]" />
-                  </span>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Fonte · {realMode ? "GCP" : "Demonstração"}</p>
-                    <div className="text-xs font-semibold text-foreground">
-                      {apiSuccess ? 'Taxa de sucesso das APIs GCP' : 'Disponibilidade GCP'}
-                    </div>
-                    <div
-                      className="mt-1 font-mono text-[20px] font-medium tracking-[-.04em] text-primary"
-                      data-testid="value-fleet-availability"
-                    >
-                      {platformAvailability}
-                    </div>
-                    {realMode && (
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {apiSuccess ? 'Respostas 2xx entre as chamadas do período'
-                          : !measuredAvailability ? 'Sem medição de disponibilidade no período'
-                          : availabilityMetric?.startsWith('cloudsql.googleapis.com/') ? 'Disponibilidade observada do Cloud SQL'
-                          : 'Disponibilidade observada no período'}
-                      </p>
+          <section aria-labelledby="operations-heading" className="mb-6">
+            <h2 id="operations-heading" className="mb-2 text-sm font-semibold">Resumo operacional</h2>
+            <dl className={`grid gap-px overflow-hidden rounded-lg border border-border bg-border ${qdrantArea ? '' : 'grid-cols-2 xl:grid-cols-4'}`}>
+              {!qdrantArea && (
+                <div className="min-w-0 bg-card p-4">
+                  <dt className="text-sm font-medium text-muted-foreground">
+                    {apiSuccess ? 'Taxa de sucesso das APIs GCP' : 'Disponibilidade GCP'}
+                  </dt>
+                  <dd className="mt-1 flex flex-wrap items-center gap-x-2 text-lg font-semibold tabular-nums" data-testid="value-fleet-availability">
+                    {platformAvailability}
+                    {measuredAvailability && availabilityChange && availabilityChange !== 'Sem base de comparação' && (
+                      <span className="text-xs font-medium text-primary">{availabilityChange}</span>
                     )}
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {measuredAvailability && availabilityChange && availabilityChange !== 'Sem base de comparação' && (
-                    <span className="font-mono text-[10px] text-primary">{availabilityChange}</span>
+                    <SourceDot source={!realMode ? 'mock' : measuredAvailability
+                      ? availabilityReading?.source ?? 'api'
+                      : apiSuccess?.source ?? telemetryStatus ?? 'offline'} />
+                  </dd>
+                  {realMode && (
+                    <dd className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                      {apiSuccess ? 'Respostas 2xx no período'
+                        : !measuredAvailability ? 'Sem medição de disponibilidade no período'
+                        : availabilityMetric?.startsWith('cloudsql.googleapis.com/') ? 'Disponibilidade observada do Cloud SQL'
+                        : 'Disponibilidade observada no período'}
+                    </dd>
                   )}
-                  <SourceDot source={!realMode ? 'mock' : measuredAvailability
-                    ? availabilityReading?.source ?? 'api'
-                    : apiSuccess?.source ?? telemetryStatus ?? 'offline'} />
                 </div>
-              </CardContent>
-            </Card>}
-            <Card className="gap-0 rounded-lg border-border bg-accent py-0 shadow-none">
-              <CardContent className="flex items-center gap-3 p-4">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-card text-primary">
-                  <Database className="h-[17px] w-[17px]" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-xs text-muted-foreground">Fonte · API REST do Qdrant</p>
-                  <h2 className="text-xs font-semibold text-foreground">Disponibilidade Qdrant</h2>
-                  <p role="status" className="mt-1 text-lg font-medium leading-tight">
-                    {!realMode ? 'Sem dados demonstrativos' : qdrant.error ? 'Leitura indisponível' : qdrant.data ? 'Acessível' : 'Consultando…'}
-                  </p>
-                  {realMode && (qdrant.data || qdrant.error) &&
+              )}
+              <div className="min-w-0 bg-card p-4">
+                <dt className="text-sm font-medium text-muted-foreground">Disponibilidade Qdrant</dt>
+                <dd role="status" className="mt-1 text-lg font-semibold">
+                  {!realMode ? 'Sem dados demonstrativos' : qdrant.error ? 'Leitura indisponível' : qdrant.data ? 'Acessível' : 'Consultando…'}
+                </dd>
+                <dd className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  API REST do Qdrant
+                  {realMode && (qdrant.data || qdrant.error) && (
                     <CollectionStatus {...qdrant} hasData={Boolean(qdrant.data)} observedAt={qdrant.data?.observed_at} />
-                  }
+                  )}
+                </dd>
+              </div>
+              {!qdrantArea && <>
+                <div className="min-w-0 bg-card p-4">
+                  <dt className="text-sm font-medium text-muted-foreground">Recursos no escopo</dt>
+                  <dd className="mt-1 text-lg font-semibold tabular-nums" data-testid="value-resource-count">
+                    {resourceCount}{!realMode && <span className="ml-1 text-xs font-normal text-muted-foreground">de 8</span>}
+                  </dd>
+                  <dd className="mt-1 text-xs text-muted-foreground">{realMode ? 'Inventário GCP' : 'Demonstração'}</dd>
                 </div>
-              </CardContent>
-            </Card>
-            {!qdrantArea && <>
-            <Card className="gap-0 rounded-lg border-border bg-card py-0 shadow-none">
-              <CardContent className="flex items-center justify-between gap-3 p-4">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                    <Cpu className="h-[17px] w-[17px]" />
-                  </span>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Fonte · {realMode ? "GCP" : "Demonstração"}</p>
-                    <div className="text-xs font-semibold text-foreground">
-                      Recursos no escopo
-                    </div>
-                    <div
-                      className="mt-1 font-mono text-[20px] font-medium tracking-[-.04em] text-foreground"
-                      data-testid="value-resource-count"
-                    >
-                      {resourceCount}
-                      {!realMode ? (
-                        <span className="ml-1.5 text-[11px] text-muted-foreground">de 8</span>
-                      ) : (
-                        <span className="ml-1.5 text-[11px] text-muted-foreground">descobertos</span>
-                      )}
-                    </div>
-                  </div>
+                <div className="min-w-0 bg-card p-4">
+                  <dt className="text-sm font-medium text-muted-foreground">Sinais ativos</dt>
+                  <dd className="mt-1 text-lg font-semibold tabular-nums" data-testid="value-active-signals">
+                    {realMode && !hasRealData ? '—' : alertCount}
+                  </dd>
+                  <dd className="mt-1 text-xs text-muted-foreground">{realMode ? 'Indicadores GCP' : 'Demonstração'}</dd>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className="text-[10px] text-muted-foreground">{environment}</span>
-                  <SourceDot source={overviewSource} />
-                </div>
-              </CardContent>
-            </Card>
-            <Card className="gap-0 rounded-lg border-border bg-card py-0 shadow-none">
-              <CardContent className="flex items-center justify-between gap-3 p-4">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-md bg-warning/10 text-warning">
-                    <Activity className="h-[17px] w-[17px]" />
-                  </span>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Fonte · {realMode ? "API do dashboard · GCP" : "Demonstração"}</p>
-                    <div className="text-xs font-semibold text-foreground">Sinais ativos</div>
-                    <div
-                      className="mt-1 font-mono text-[20px] font-medium tracking-[-.04em] text-foreground"
-                      data-testid="value-active-signals"
-                    >
-                      {realMode && !hasRealData ? '—' : alertCount}
-                      <span className="ml-1.5 text-[11px] text-muted-foreground">para revisar</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <Badge className="rounded-sm border border-warning/30 bg-warning/10 px-1.5 text-[9px] font-bold uppercase tracking-wide text-warning hover:bg-warning/15">
-                    Atenção
-                  </Badge>
-                  <SourceDot source={overviewSource} />
-                </div>
-              </CardContent>
-            </Card>
-            </>}
+              </>}
+            </dl>
           </section>
 
-          <div className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_4px_20px_rgba(33,64,45,.035)]">
-            <div className="px-4 pt-4 md:px-7">
-                {realMode && !qdrantArea && (
-                  <ReadingsTable environment={environment} period={period} readings={readings}
-                    metricCount={scopedMetrics.length} overviewResult={overviewResult} />
-                )}
-                <TabsContent value="qdrant" className="pt-4">
-                  {realMode ? <div id="qdrant-evidence" tabIndex={-1}>
-                    <QdrantCard key={backendEnv} env={backendEnv} name={selectedCollection} {...qdrant} />
-                  </div> : <p className="p-4">Sem dados demonstrativos de Qdrant.</p>}
-                </TabsContent>
-                {visibleSections.map((section) => (
-                  <TabsContent key={section.id} value={section.id} className="mt-0 focus-visible:outline-none">
-                    <div className="flex flex-col gap-1 pb-4 pt-5 sm:flex-row sm:items-end sm:justify-between">
-                      <div>
-                        <div className="font-mono text-[9px] font-medium tracking-[.16em] text-muted-foreground">
-                          {section.eyebrow}
-                        </div>
-                        <h2 className="mt-1 font-display text-[19px] font-bold tracking-[-.04em] text-foreground">
-                          {section.id === 'database' ? 'Cloud SQL' : section.title}{' '}
-                          <span className="font-sans text-[13px] font-normal tracking-normal text-muted-foreground">
-                            / {section.summary}
-                          </span>
-                        </h2>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                        <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-                        Janela de análise: <span className="font-mono font-medium text-muted-foreground">{period}</span>
-                        {bucket !== 'auto' && (
-                          <span className="ml-1 font-mono text-muted-foreground">· bucket {bucket}</span>
-                        )}
-                      </div>
-                      {section.id === active?.id && section.metrics.length > 0 &&
-                        <SectionExport section={section} reportEnvironment={backendEnv} {...exportProps} />}
+          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_19rem]">
+            <div className="min-w-0">
+              <TabsContent value="qdrant" className="mt-0">
+                {realMode ? <div id="qdrant-evidence" tabIndex={-1}>
+                  <QdrantCard key={backendEnv} env={backendEnv} name={selectedCollection} {...qdrant} />
+                </div> : <p className="p-4">Sem dados demonstrativos de Qdrant.</p>}
+              </TabsContent>
+              {visibleSections.map((section) => (
+                <TabsContent key={section.id} value={section.id} className="mt-0">
+                  <div className="flex flex-col gap-3 pb-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
+                      <h2 className="text-xl font-semibold tracking-tight">
+                        {section.id === 'database' ? 'Cloud SQL' : section.title}
+                      </h2>
+                      <p className="mt-1 text-sm text-muted-foreground">{section.summary}</p>
                     </div>
+                    {section.id === active?.id && section.metrics.length > 0 &&
+                      <SectionExport section={section} reportEnvironment={backendEnv} {...exportProps} />}
+                  </div>
 
-                    {section.metrics.length > 0 ? (
-                      <div className="grid grid-cols-1 gap-3 pb-5 sm:grid-cols-2 xl:grid-cols-3">
-                        {section.metrics.map((item) => (
-                          <MetricCard
-                            key={item.id}
-                            metric={item}
-                            period={period}
-                            multiplier={environment === 'Produção' ? 1 : environment === 'Homologação' ? 0.64 : 0.37}
-                            onSelect={metric => setSelection({ sectionId: section.id, metricId: metric.id })}
-                            dataSource={sourceForMetric(item)}
-                            refreshFailed={realMode && overviewResult.stale && Boolean(overviewResult.error)}
-                          />
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="mb-5 rounded-lg border border-dashed border-border bg-background px-6 py-12 text-center">
-                        <Search className="mx-auto h-5 w-5 text-muted-foreground" />
-                        <p className="mt-3 text-sm font-semibold text-foreground">
-                          Nenhum recurso corresponde a esta busca
-                        </p>
-                        <p className="mt-1 text-xs text-muted-foreground">Tente outro nome de recurso, região ou serviço.</p>
-                      </div>
-                    )}
+                  {section.metrics.length > 0 ? (
+                    <div className="grid grid-cols-1 gap-3 pb-5 sm:grid-cols-2 2xl:grid-cols-3">
+                      {section.metrics.map((item) => (
+                        <MetricCard
+                          key={item.id}
+                          metric={item}
+                          period={period}
+                          multiplier={environment === 'Produção' ? 1 : environment === 'Homologação' ? 0.64 : 0.37}
+                          onSelect={metric => setSelection({ sectionId: section.id, metricId: metric.id })}
+                          dataSource={sourceForMetric(item)}
+                          refreshFailed={realMode && overviewResult.stale && Boolean(overviewResult.error)}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="mb-5 rounded-lg border border-dashed border-border bg-background px-6 py-12 text-center">
+                      <Search className="mx-auto h-5 w-5 text-muted-foreground" />
+                      <p className="mt-3 text-sm font-semibold text-foreground">
+                        Nenhum recurso corresponde a esta busca
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">Tente outro nome de recurso, região ou serviço.</p>
+                    </div>
+                  )}
 
-                    <div className="mb-6">
-                      <Card className="min-w-0 max-w-full overflow-hidden rounded-lg border-border shadow-none">
-                        <CardContent className="min-w-0 max-w-full overflow-hidden p-4 md:p-5">
-                          <div className="mb-2 flex items-start justify-between gap-3">
-                            <div>
-                              <h3 className="text-[12px] font-bold text-foreground">Atividade dos recursos</h3>
-                              {currentSeries.length > 0 && (
-                                <p className="mt-1 text-xs text-muted-foreground">
-                                  {realMode && overviewChart
-                                    ? `${overviewChart.labels.length} pontos · ${period}`
-                                    : `Dados de demonstração · ${period}`}
-                                </p>
-                              )}
-                            </div>
-                            <div className="flex flex-wrap justify-end gap-x-3 gap-y-1">
-                              {currentSeries.map((line) => (
-                                <span key={line.name} className="inline-flex items-center gap-1.5 text-[9px] text-muted-foreground">
-                                  <i
-                                    className="h-1.5 w-1.5 rounded-full"
-                                    style={{ backgroundColor: line.color ?? '#216b4e' }}
-                                  />
-                                  {line.name}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                          <div className="w-full min-w-0 max-w-full overflow-hidden">
-                            {active?.id === section.id && currentSeries.length > 0 && (
-                              <ApexChart
-                                key={`${section.id}-${period}-${bucket}-${realMode ? 'real' : 'mock'}`}
-                                labels={chartLabels}
-                                series={currentSeries}
-                                type={section.id === 'storage' ? 'bar' : 'area'}
-                                stacked={section.id === 'storage'}
-                              />
-                            )}
-                            {!currentSeries.length && (
-                              <p className="rounded-md bg-muted px-4 py-3 text-sm text-muted-foreground">
-                                {overviewResult.loading ? 'Consultando séries…'
-                                  : overviewResult.error ? 'Não foi possível carregar as séries.'
-                                  : 'Nenhuma série disponível para este período.'}
+                  <div className="mb-6">
+                    <Card className="min-w-0 max-w-full overflow-hidden rounded-lg border-border shadow-none">
+                      <CardContent className="min-w-0 max-w-full overflow-hidden p-4 md:p-5">
+                        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <h3 className="text-base font-semibold text-foreground">Atividade dos recursos</h3>
+                            {currentSeries.length > 0 && (
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                {realMode && overviewChart
+                                  ? `${overviewChart.labels.length} pontos · ${period}`
+                                  : `Dados de demonstração · ${period}`}
                               </p>
                             )}
                           </div>
-                        </CardContent>
-                      </Card>
-                    </div>
-                  </TabsContent>
-                ))}
-                {!qdrantArea && !active && (
-                  <TabsContent value={activeSection} className="flex min-h-48 flex-col items-center justify-center p-4 text-center">
-                    <Sparkles className="h-6 w-6 text-muted-foreground" />
-                    <h2 className="mt-4 text-sm font-semibold text-foreground">Nada neste escopo</h2>
-                    <p className="mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground">
-                      Nenhum recurso corresponde aos filtros de ambiente, serviço e busca.
-                    </p>
-                    <Button
-                      onClick={() => {
-                        setSearch('');
-                        setService(ALL_SERVICES);
-                      }}
-                      data-testid="button-clear-filters"
-                      variant="outline"
-                      className="mt-4 h-8 border-border text-xs"
-                    >
-                      Limpar serviço e busca
-                    </Button>
-                  </TabsContent>
-                )}
+                          <div className="flex flex-wrap justify-end gap-x-3 gap-y-1">
+                            {currentSeries.map((line) => (
+                              <span key={line.name} className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                                <i
+                                  className="h-1.5 w-1.5 rounded-full"
+                                  style={{ backgroundColor: line.color ?? '#216b4e' }}
+                                />
+                                {line.name}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="w-full min-w-0 max-w-full overflow-hidden">
+                          {active?.id === section.id && currentSeries.length > 0 && (
+                            <ApexChart
+                              key={`${section.id}-${period}-${bucket}-${realMode ? 'real' : 'mock'}`}
+                              labels={chartLabels}
+                              series={currentSeries}
+                              type={section.id === 'storage' ? 'bar' : 'area'}
+                              stacked={section.id === 'storage'}
+                            />
+                          )}
+                          {!currentSeries.length && (
+                            <p className="rounded-md bg-muted px-4 py-3 text-sm text-muted-foreground">
+                              {overviewResult.loading ? 'Consultando séries…'
+                                : overviewResult.error ? 'Não foi possível carregar as séries.'
+                                : 'Nenhuma série disponível para este período.'}
+                            </p>
+                          )}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
+                </TabsContent>
+              ))}
+              {!qdrantArea && !active && (
+                <TabsContent value={activeSection} className="flex min-h-48 flex-col items-center justify-center p-4 text-center">
+                  <Search aria-hidden="true" className="h-5 w-5 text-muted-foreground" />
+                  <h2 className="mt-4 text-sm font-semibold text-foreground">Nada neste escopo</h2>
+                  <p className="mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground">
+                    Nenhum recurso corresponde aos filtros de ambiente, serviço e busca.
+                  </p>
+                  <Button
+                    onClick={() => {
+                      setSearch('');
+                      setService(ALL_SERVICES);
+                    }}
+                    data-testid="button-clear-filters"
+                    variant="outline"
+                    className="mt-4 h-8 border-border text-xs"
+                  >
+                    Limpar serviço e busca
+                  </Button>
+                </TabsContent>
+              )}
+              {realMode && !qdrantArea && (
+                <ReadingsTable environment={environment} period={period} readings={readings}
+                  metricCount={scopedMetrics.length} overviewResult={overviewResult} />
+              )}
             </div>
+            <RecommendationsPanel
+              key={assessmentScope}
+              items={recommendations}
+              scope={assessmentScope}
+              emptyMessage={qdrantArea ? qdrantAssessment : overviewAssessment}
+              stale={overviewCollectionFailed && overviewResult.stale}
+              collectionIssue={assessmentIssue}
+              onSelect={({ sectionId, metric, action }) => setSelection({ sectionId, metricId: metric.id, action })}
+              onResetFilters={!qdrantArea && (service !== ALL_SERVICES || search.trim()) ? () => {
+                setService(ALL_SERVICES);
+                setSearch('');
+              } : undefined}
+            />
+          </div>
+
+          <div className="mt-5 overflow-hidden rounded-lg border border-border bg-card" hidden={qdrantArea}>
             {realMode && !qdrantArea && (
-              <section aria-labelledby="diagnostics-heading" className="mt-5 border-t border-border pt-4">
+              <section aria-labelledby="diagnostics-heading" className="pt-4">
                 <h2 id="diagnostics-heading" className="px-4 text-base font-semibold md:px-7">Fontes e diagnóstico</h2>
                 <ProjectTelemetry key={backendEnv} env={backendEnv} period={period} onSamples={recordMonitoringSamples} />
                 {activeSection === 'sla' && <MetricSourceOverview />}
                 <MetricExplorer env={backendEnv} period={period} onSamples={recordMonitoringSamples} />
               </section>
             )}
-            {!qdrantArea && <div className="flex flex-col gap-2 border-t border-border bg-background px-4 py-3 text-[9px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between md:px-7">
+            {!qdrantArea && <div className="flex flex-col gap-2 border-t border-border bg-background px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between md:px-7">
               <div className="flex items-center gap-2">
                 <span className="font-mono font-medium tracking-wide text-muted-foreground">CCD-SB100</span>
                 <span className="h-3 w-px bg-muted" />

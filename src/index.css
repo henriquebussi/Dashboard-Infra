@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @plugin "@tailwindcss/typography";
@@ -82,47 +81,48 @@
   --elevate-1: rgba(0, 0, 0, 0.03);
   --elevate-2: rgba(0, 0, 0, 0.08);
 
-  --background: 150 24% 98%;
-  --foreground: 151 24% 16%;
-  --border: 145 17% 88%;
+  --background: 150 10% 96%;
+  --foreground: 155 16% 14%;
+  --border: 150 9% 84%;
   --card: 0 0% 100%;
-  --card-foreground: 151 24% 16%;
-  --card-border: 145 17% 88%;
-  --sidebar: 150 24% 98%;
-  --sidebar-foreground: 151 24% 16%;
-  --sidebar-border: 145 17% 88%;
-  --sidebar-primary: 153 54% 30%;
+  --card-foreground: 155 16% 14%;
+  --card-border: 150 9% 84%;
+  --sidebar: 150 10% 96%;
+  --sidebar-foreground: 155 16% 14%;
+  --sidebar-border: 150 9% 84%;
+  --sidebar-primary: 153 52% 25%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 148 32% 92%;
-  --sidebar-accent-foreground: 153 54% 24%;
-  --sidebar-ring: 153 54% 30%;
+  --sidebar-accent: 149 23% 91%;
+  --sidebar-accent-foreground: 153 48% 23%;
+  --sidebar-ring: 153 52% 25%;
   --popover: 0 0% 100%;
-  --popover-foreground: 151 24% 16%;
-  --popover-border: 145 17% 88%;
-  --primary: 153 54% 30%;
+  --popover-foreground: 155 16% 14%;
+  --popover-border: 150 9% 84%;
+  --primary: 153 52% 25%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 148 28% 94%;
+  --secondary: 150 9% 94%;
   --secondary-foreground: 153 42% 24%;
-  --muted: 150 18% 95%;
-  --muted-foreground: 147 11% 39%;
-  --accent: 148 32% 92%;
-  --accent-foreground: 153 54% 24%;
+  --muted: 150 8% 93%;
+  --muted-foreground: 156 8% 36%;
+  --accent: 149 23% 91%;
+  --accent-foreground: 153 48% 23%;
   --destructive: 2 67% 48%;
   --destructive-foreground: 0 0% 100%;
-  --input: 145 17% 88%;
-  --ring: 153 54% 30%;
+  --input: 150 8% 55%;
+  --ring: 153 52% 25%;
   --warning: 34 88% 28%;
   --danger: 3 60% 43%;
-  --chart-1: 153 54% 30%;
+  --chart-1: 153 52% 25%;
   --chart-2: 191 42% 42%;
   --chart-3: 42 74% 53%;
   --chart-4: 2 67% 54%;
   --chart-5: 264 24% 58%;
 
-  --app-font-sans: 'DM Sans', sans-serif;
+  --app-font-sans: system-ui, 'Segoe UI', sans-serif;
   --app-font-serif: Georgia, serif;
-  --app-font-mono: 'DM Mono', monospace;
-  --radius: 0.5rem; /* 8px */
+  --app-font-mono: ui-monospace, monospace;
+  --radius: 0.5rem;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --shadow-2xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0); /*replace with H S L */
   --shadow-xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0); /*replace with H S L */
   --shadow-sm:
@@ -206,40 +206,40 @@
   --elevate-1: rgba(255, 255, 255, 0.04);
   --elevate-2: rgba(255, 255, 255, 0.09);
 
-  --background: 151 23% 9%;
-  --foreground: 150 18% 93%;
-  --border: 148 15% 25%;
-  --card: 149 20% 13%;
-  --card-foreground: 150 18% 93%;
-  --card-border: 148 15% 25%;
-  --sidebar: 151 23% 9%;
-  --sidebar-foreground: 150 18% 93%;
-  --sidebar-border: 148 15% 25%;
-  --sidebar-primary: 149 50% 52%;
-  --sidebar-primary-foreground: 151 23% 9%;
-  --sidebar-accent: 148 16% 18%;
-  --sidebar-accent-foreground: 150 18% 93%;
-  --sidebar-ring: 149 50% 52%;
-  --popover: 149 20% 13%;
-  --popover-foreground: 150 18% 93%;
-  --popover-border: 148 15% 25%;
-  --primary: 149 50% 52%;
-  --primary-foreground: 151 23% 9%;
-  --secondary: 148 16% 18%;
-  --secondary-foreground: 150 18% 93%;
-  --muted: 148 16% 18%;
-  --muted-foreground: 147 12% 70%;
-  --accent: 148 16% 18%;
-  --accent-foreground: 150 18% 93%;
+  --background: 153 9% 10%;
+  --foreground: 150 10% 93%;
+  --border: 150 8% 28%;
+  --card: 153 9% 14%;
+  --card-foreground: 150 10% 93%;
+  --card-border: 150 8% 28%;
+  --sidebar: 153 9% 10%;
+  --sidebar-foreground: 150 10% 93%;
+  --sidebar-border: 150 8% 28%;
+  --sidebar-primary: 149 46% 64%;
+  --sidebar-primary-foreground: 153 9% 10%;
+  --sidebar-accent: 151 9% 20%;
+  --sidebar-accent-foreground: 150 10% 93%;
+  --sidebar-ring: 149 46% 64%;
+  --popover: 153 9% 14%;
+  --popover-foreground: 150 10% 93%;
+  --popover-border: 150 8% 28%;
+  --primary: 149 46% 64%;
+  --primary-foreground: 153 9% 10%;
+  --secondary: 151 9% 20%;
+  --secondary-foreground: 150 10% 93%;
+  --muted: 151 9% 20%;
+  --muted-foreground: 151 8% 72%;
+  --accent: 151 9% 20%;
+  --accent-foreground: 150 10% 93%;
   --destructive: 2 67% 54%;
   --destructive-foreground: 0 0% 100%;
 
   /* Used as the border around inputs. Dark mode: Should be a border that is light enough to have high contrast when rendered on a --card background. More contrast than standard --border */
-  --input: 148 15% 25%;
-  --ring: 149 50% 52%;
+  --input: 150 8% 47%;
+  --ring: 149 46% 64%;
   --warning: 38 83% 71%;
   --danger: 4 82% 77%;
-  --chart-1: 149 50% 52%;
+  --chart-1: 149 46% 64%;
   --chart-2: 191 42% 56%;
   --chart-3: 42 74% 60%;
   --chart-4: 2 67% 60%;
@@ -271,7 +271,7 @@
   }
 
   .font-display {
-    font-family: 'Manrope', sans-serif;
+    font-family: var(--app-font-sans);
   }
 
   button {
@@ -279,7 +279,7 @@
     background-color: transparent;
   }
 
-  .dark :is(input, select, textarea) {
+  :root.dark {
     color-scheme: dark;
   }
 
@@ -402,4 +402,26 @@
   .border.hover-elevate:not(.no-hover-interaction-elevate)::after {
     inset: -1px;
   }
+}
+
+@utility surface-fade {
+  @media (prefers-reduced-motion: no-preference) {
+    &[data-state='open'], &[data-state='delayed-open'], &[data-state='instant-open'] {
+      animation: surface-enter 150ms var(--ease-out) both;
+    }
+
+    &[data-state='closed'] {
+      animation: surface-exit 120ms var(--ease-out) both;
+    }
+  }
+}
+
+@keyframes surface-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes surface-exit {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }

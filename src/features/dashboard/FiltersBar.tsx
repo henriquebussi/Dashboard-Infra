@@ -1,4 +1,4 @@
-import { Search, SlidersHorizontal, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { Bucket } from '@/lib/api';
@@ -38,14 +38,11 @@ export function FiltersBar({
 }: Props) {
   const showSearch = area !== 'qdrant';
   return (
-    <div className="flex flex-col gap-3 border-y border-border bg-background px-4 py-3 md:flex-row md:items-center md:justify-between md:px-7">
-      <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.13em] text-muted-foreground">
-        <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
-        <span>Filtros</span>
-      </div>
+    <div className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between md:px-7">
+      <p className="text-sm font-semibold">Filtros</p>
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         {/* Period Selector including 1h */}
-        {area !== 'qdrant' && <div className="inline-flex h-9 items-center rounded-md border border-border bg-card p-1" role="group" aria-label="Período" data-testid="filter-period">
+        {area !== 'qdrant' && <div className="inline-flex h-10 items-center rounded-md border border-input bg-muted/60 p-1" role="group" aria-label="Período" data-testid="filter-period">
           {(['1h', '24h', '7d', '30d'] as Period[]).map((item) => (
             <button
               key={item}
@@ -53,8 +50,8 @@ export function FiltersBar({
               aria-pressed={period === item}
               onClick={() => setPeriod(item)}
               data-testid={`button-period-${item}`}
-              className={`h-7 rounded px-3 text-xs font-semibold transition-colors ${
-                period === item ? 'bg-accent text-primary' : 'text-muted-foreground hover:bg-muted'
+              className={`h-8 rounded px-3 text-sm font-medium motion-safe:transition-colors ${
+                period === item ? 'bg-card text-primary ring-1 ring-inset ring-border' : 'text-muted-foreground hover:bg-muted'
               }`}
             >
               {item}
@@ -65,8 +62,8 @@ export function FiltersBar({
         {/* Dynamic Bucket Selector */}
         {area !== 'qdrant' && setBucket && (
           <Select value={bucket} onValueChange={(val: Bucket) => setBucket(val)}>
-            <SelectTrigger aria-label="Intervalo de agregação" data-testid="select-bucket" className="h-9 w-full border-border bg-card text-xs sm:w-[130px]">
-              <span className="text-muted-foreground mr-1">Intervalo:</span>
+            <SelectTrigger aria-label="Intervalo de agregação" data-testid="select-bucket" className="h-10 w-full border-input bg-card text-sm sm:w-40">
+              <span className="text-muted-foreground">Agrupar:</span>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -82,7 +79,7 @@ export function FiltersBar({
 
         {/* Environment Selector */}
         <Select value={environment} onValueChange={(value: Environment) => setEnvironment(value)}>
-          <SelectTrigger aria-label="Ambiente" data-testid="select-environment" className="h-9 w-full border-border bg-card text-xs sm:w-[145px]">
+          <SelectTrigger aria-label="Ambiente" data-testid="select-environment" className="h-10 w-full border-input bg-card text-sm sm:w-[145px]">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -94,7 +91,7 @@ export function FiltersBar({
 
         {/* Service Selector */}
         {area !== 'qdrant' && area !== 'sla' && <Select value={service} onValueChange={setService}>
-          <SelectTrigger aria-label="Serviço" data-testid="select-service" className="h-9 w-full border-border bg-card text-xs sm:w-[152px]">
+          <SelectTrigger aria-label="Serviço" data-testid="select-service" className="h-10 w-full border-input bg-card text-sm sm:w-44">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -108,20 +105,20 @@ export function FiltersBar({
 
         {/* Search */}
         {showSearch && <div className="relative w-full sm:w-[240px]">
-          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             aria-label={realMode ? 'Buscar métricas ou recursos' : 'Buscar recursos de demonstração'}
-            placeholder={realMode ? 'Buscar métricas ou recursos…' : 'Buscar recursos de demonstração…'}
+            placeholder={realMode ? 'Buscar métricas ou recursos…' : 'Buscar recursos…'}
             data-testid="input-resource-search"
-            className="h-9 border-border bg-card pl-9 pr-9 text-xs placeholder:text-muted-foreground"
+            className="h-10 border-input bg-card pl-9 pr-9 text-sm placeholder:text-muted-foreground"
           />
           {search && (
             <button type="button" aria-label="Limpar busca" onClick={event => {
               setSearch('');
               event.currentTarget.parentElement?.querySelector('input')?.focus();
-            }} className="absolute right-0 top-0 grid h-9 w-9 place-items-center rounded-md text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary">
+            }} className="absolute right-0 top-0 grid h-10 w-9 place-items-center rounded-md text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary">
               <X className="h-4 w-4" />
             </button>
           )}

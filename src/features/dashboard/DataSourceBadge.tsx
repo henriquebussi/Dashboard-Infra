@@ -9,23 +9,23 @@ export function DataSourceBadge({
 }) {
   if (dataMode === 'mock') {
     return (
-      <div className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground md:justify-end">
-        <span className="h-1.5 w-1.5 rounded-full bg-danger" />
-        Modo demonstração · <span className="text-muted-foreground">dados mock</span>
+      <div className="flex items-center gap-2 text-sm text-muted-foreground sm:justify-end">
+        <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+        Dados de demonstração
       </div>
     );
   }
   if (overviewResult.loading && !overviewResult.stale) {
     return (
-      <div className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground md:justify-end">
-        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-warning" />
+      <div className="flex items-center gap-2 text-sm text-muted-foreground sm:justify-end">
+        <span className="h-1.5 w-1.5 rounded-full bg-warning" />
         Conectando à API…
       </div>
     );
   }
   if (overviewResult.error) {
     return (
-      <div className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground md:justify-end">
+      <div className="flex items-center gap-2 text-sm text-muted-foreground sm:justify-end">
         <span className="h-1.5 w-1.5 rounded-full bg-danger" />
         {overviewResult.data ? 'GCP · Último resumo disponível' : 'GCP · Dados indisponíveis'}
       </div>
@@ -35,9 +35,9 @@ export function DataSourceBadge({
     const liveGcp = overviewResult.data.data_source === 'gcp';
     const liveCached = overviewResult.data.data_source === 'cache';
     return (
-      <div className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground md:justify-end">
+      <div className="flex items-center gap-2 text-sm text-muted-foreground sm:justify-end">
         <span
-          className={`h-1.5 w-1.5 rounded-full ${overviewResult.stale ? 'animate-pulse' : ''} ${
+          className={`h-1.5 w-1.5 rounded-full ${
             liveCached ? 'bg-warning' : 'bg-primary'
           }`}
         />
@@ -47,7 +47,7 @@ export function DataSourceBadge({
     );
   }
   return (
-    <div className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground md:justify-end">
+    <div className="flex items-center gap-2 text-sm text-muted-foreground sm:justify-end">
       <span className="h-1.5 w-1.5 rounded-full bg-danger" />
       Sem dados reais
     </div>

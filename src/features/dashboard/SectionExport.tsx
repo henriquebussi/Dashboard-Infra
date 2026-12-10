@@ -73,22 +73,24 @@ export function SectionExport({ section, metric, scope, period, demo, multiplier
   }
   const statistic = preview?.snapshot.statistics[sheet];
   return <div className="text-sm">
-    <details ref={disclosure} className="w-fit">
-      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md border border-border bg-card px-3 py-1.5 font-medium text-primary hover:bg-accent">
+    <details ref={disclosure} className="relative w-fit">
+      <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-md border border-border bg-card px-3 py-1.5 font-medium text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
         <Download size={15} aria-hidden="true" />
         {busy ? 'Gerando prévia…' : metric ? 'Exportar estatística' : 'Exportar área'}
       </summary>
-      <div className="mt-1 flex flex-wrap gap-1">
-        {['csv', 'pdf', 'xlsx'].map(format => (
-          <button key={format} type="button" disabled={busy} onClick={() => openPreview(format)}
-            className="rounded border bg-card px-2 py-1 text-xs font-medium hover:bg-accent">
-            {format.toUpperCase()}
-          </button>
-        ))}
+      <div className="absolute z-20 mt-2 w-max max-w-[min(16rem,calc(100vw-3rem))] space-y-2 rounded-md border border-border bg-popover p-2 shadow-lg sm:right-0">
+        <div className="flex flex-wrap gap-1.5" aria-label="Formatos de exportação" role="group">
+          {['csv', 'pdf', 'xlsx'].map(format => (
+            <button key={format} type="button" disabled={busy} onClick={() => openPreview(format)}
+              className="min-h-9 rounded-md border border-border bg-card px-3 text-xs font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
+              {format.toUpperCase()}
+            </button>
+          ))}
+        </div>
+        {!metric && reportEnvironment && (
+          <PerformanceReports environment={reportEnvironment} period={period === '1h' ? '24h' : period} />
+        )}
       </div>
-      {!metric && reportEnvironment && (
-        <PerformanceReports environment={reportEnvironment} period={period === '1h' ? '24h' : period} />
-      )}
     </details>
     <Dialog open={preview !== null} onOpenChange={open => { if (!open) setPreview(null); }}>
       {preview && <DialogContent className="gap-0 overflow-x-hidden border-border bg-background p-0 sm:max-w-3xl" onCloseAutoFocus={event => {

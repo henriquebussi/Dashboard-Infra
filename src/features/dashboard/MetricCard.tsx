@@ -42,17 +42,17 @@ export function MetricCard({ metric, period, multiplier, onSelect, dataSource, r
   const severityLabel = metric.severity === 'critical' ? 'crítico' : 'atenção';
 
   return (
-    <Card className="group overflow-hidden rounded-lg border-border bg-card shadow-[0_1px_2px_rgba(24,48,35,.025)] transition-[border-color,box-shadow] motion-reduce:transition-none hover:border-border hover:shadow-[0_8px_22px_rgba(34,78,53,.065)]">
+    <Card className="group overflow-hidden rounded-lg border-border bg-card shadow-none">
       <CardContent className="p-0">
         <button
           type="button"
           onClick={() => onSelect(metric)}
           data-testid={`button-metric-${metric.id}`}
-          className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+          className="w-full text-left motion-safe:transition-colors motion-safe:duration-100 hover:bg-muted/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
         >
-          <div className="flex min-h-[142px] flex-col justify-between p-4 pb-2">
+          <div className="flex min-h-29 flex-col justify-between p-4 pb-2">
             <div className="flex items-start justify-between gap-2">
-              <span className="min-w-0 break-words text-xs font-semibold text-muted-foreground">
+              <span className="min-w-0 break-words text-sm font-semibold text-foreground">
                 {metric.label}
               </span>
               <div className="flex shrink-0 items-center gap-1.5">
@@ -63,8 +63,8 @@ export function MetricCard({ metric, period, multiplier, onSelect, dataSource, r
                         data-testid={`badge-alert-${metric.id}`}
                         className={
                           metric.severity === 'critical'
-                            ? 'h-5 gap-1 rounded-sm border border-danger/30 bg-danger/10 px-1.5 text-[9px] font-bold uppercase tracking-wide text-danger hover:bg-danger/10'
-                            : 'h-5 gap-1 rounded-sm border border-warning/30 bg-warning/10 px-1.5 text-[9px] font-bold uppercase tracking-wide text-warning hover:bg-warning/15'
+                            ? 'min-h-5 gap-1 rounded-sm border border-danger/30 bg-danger/10 px-1.5 text-xs font-medium text-danger hover:bg-danger/10'
+                            : 'min-h-5 gap-1 rounded-sm border border-warning/30 bg-warning/10 px-1.5 text-xs font-medium text-warning hover:bg-warning/15'
                         }
                       >
                         <span
@@ -88,7 +88,7 @@ export function MetricCard({ metric, period, multiplier, onSelect, dataSource, r
             <div className="mt-4 flex items-end justify-between gap-2">
               <div>
                 <div
-                  className={`font-display text-[27px] font-bold tabular-nums leading-none tracking-[-.045em] ${
+                  className={`text-2xl font-semibold tabular-nums leading-tight tracking-tight ${
                     isAvailable ? 'text-foreground' : 'text-muted-foreground'
                   }`}
                   data-testid={`value-metric-${metric.id}`}
@@ -98,7 +98,7 @@ export function MetricCard({ metric, period, multiplier, onSelect, dataSource, r
 
                 {isAvailable ? (
                   <div
-                    className={`mt-2 inline-flex items-center gap-1 font-mono text-[10px] font-medium ${
+                    className={`mt-1.5 inline-flex flex-wrap items-center gap-1 text-xs font-medium tabular-nums ${
                       metric.trend === 'down'
                         ? 'text-primary'
                         : metric.severity
@@ -106,13 +106,13 @@ export function MetricCard({ metric, period, multiplier, onSelect, dataSource, r
                         : 'text-muted-foreground'
                     }`}
                   >
-                    <TrendIcon className="h-3 w-3" />
+                    <TrendIcon aria-hidden="true" className="h-3 w-3" />
                     {metric.change}
                     <span className="font-sans font-normal text-muted-foreground">vs. período anterior</span>
                   </div>
                 ) : null}
               </div>
-              <ArrowRight aria-hidden="true" className="mb-1 h-4 w-4 shrink-0 text-muted-foreground motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />
+              <ArrowRight aria-hidden="true" className="mb-1 h-4 w-4 shrink-0 text-muted-foreground" />
             </div>
           </div>
           {chart ? <ApexChart
@@ -121,7 +121,7 @@ export function MetricCard({ metric, period, multiplier, onSelect, dataSource, r
             compact
           /> : isAvailable && <p className="px-4 pb-3 text-xs text-muted-foreground">Sem histórico disponível.</p>}
         </button>
-        <div className="space-y-1 border-t border-border px-4 py-2 text-xs text-muted-foreground">
+        <div className="space-y-1 border-t border-border px-4 py-2.5 text-xs leading-relaxed text-muted-foreground">
           <p>
             Período {period}
             {isAvailable && lastSample && <> · Última amostra{' '}

@@ -11,7 +11,7 @@ export function ThemeToggle() {
       variant="ghost"
       size="icon"
       onClick={() => setTheme(dark ? "light" : "dark")}
-      className="h-9 w-9 text-[#69796f] hover:bg-[#f0f5f1] dark:text-muted-foreground dark:hover:bg-accent"
+      className="h-9 w-9 text-muted-foreground hover:bg-muted"
       aria-label="Modo escuro"
       aria-pressed={dark}
       title={dark ? "Ativar modo claro" : "Ativar modo escuro"}
