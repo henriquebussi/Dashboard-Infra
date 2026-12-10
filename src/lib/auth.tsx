@@ -15,6 +15,8 @@ export type AuthUser = {
 
 type AuthContextValue = {
   user: AuthUser | null;
+  offlineDemo: boolean;
+  openOfflineDemo: () => void;
   signIn: (email: string, remember?: boolean) => void;
   signOut: () => void;
 };
@@ -58,6 +60,8 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(() => readStoredUser());
+  const [offlineDemo, setOfflineDemo] = useState(false);
+  const openOfflineDemo = useCallback(() => setOfflineDemo(true), []);
 
   const signIn = useCallback((email: string, remember = true) => {
     const nextUser = { email, name: displayNameFromEmail(email) };
@@ -75,6 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     setUser(nextUser);
+    setOfflineDemo(false);
   }, []);
 
   const signOut = useCallback(() => {
@@ -86,11 +91,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Nothing else to clear if storage is blocked.
     }
     setUser(null);
+    setOfflineDemo(false);
   }, []);
 
   const value = useMemo(
-    () => ({ user, signIn, signOut }),
-    [user, signIn, signOut],
+    () => ({ user, offlineDemo, openOfflineDemo, signIn, signOut }),
+    [user, offlineDemo, openOfflineDemo, signIn, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

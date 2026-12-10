@@ -104,7 +104,7 @@ const STATUS_STYLES = {
 };
 
 function Dashboard() {
-  const { user, signOut } = useAuth();
+  const { user, offlineDemo, signOut } = useAuth();
   const [, navigate] = useLocation();
   const [period, setPeriod] = useState<Period>('24h');
   const [bucket, setBucket] = useState<Bucket>('auto');
@@ -114,7 +114,7 @@ function Dashboard() {
   const [activeSection, setActiveSection] = useState('database');
   const [selection, setSelection] = useState<{ sectionId: string; metricId: string; action?: string } | null>(null);
   const [dataMode, setDataMode] = useState<DataMode>(readInitialDataMode);
-  const realMode = dataMode === 'real';
+  const realMode = !offlineDemo && dataMode === 'real';
 
   // Aggregated backend payload — primary data source with dynamic bucket
   const backendEnv = envToBackend(environment);
@@ -143,7 +143,7 @@ function Dashboard() {
     backendEnv,
     period,
     { bucket: bucket === 'auto' ? undefined : bucket, source: realMode ? undefined : 'demo' },
-    !qdrantArea,
+    !offlineDemo && !qdrantArea,
   );
 
   const collectionFailures = countOverviewCollectionFailures(overviewResult.data);
@@ -360,9 +360,10 @@ function Dashboard() {
                 <button
                   type="button"
                   onClick={() => handleDataModeChange('real')}
+                  disabled={offlineDemo}
                   aria-pressed={realMode}
                   data-testid="button-data-mode-real"
-                  className={`min-h-8 rounded px-2.5 text-xs font-medium motion-safe:transition-colors ${
+                  className={`min-h-8 rounded px-2.5 text-xs font-medium motion-safe:transition-colors disabled:opacity-50 ${
                     realMode ? 'bg-card text-primary ring-1 ring-inset ring-border' : 'text-muted-foreground hover:bg-muted'
                   }`}
                 >
@@ -408,6 +409,19 @@ function Dashboard() {
 
         <Tabs id="dashboard-content" tabIndex={-1} value={activeSection} onValueChange={changeArea}
           activationMode="manual" className="mx-auto max-w-[1480px] px-4 pb-10 md:px-8">
+          {offlineDemo && (
+            <div className="mt-4 flex flex-wrap items-start gap-3 rounded-lg border border-warning/40 bg-amber-50 px-4 py-3 text-amber-950 dark:bg-amber-950 dark:text-amber-100">
+              <AlertTriangle aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+              <div className="min-w-0 flex-1" role="status">
+                <p className="font-semibold">Modo demonstração</p>
+                <p className="mt-1 text-sm">
+                  Não foi possível conectar ao backend. O painel exibe dados simulados.
+                  Na versão pública da Vercel, o acesso ao backend é bloqueado de propósito por segurança.
+                </p>
+              </div>
+              <Button type="button" variant="outline" onClick={handleSignOut}>Voltar ao login</Button>
+            </div>
+          )}
           <section className="flex flex-col gap-3 pb-5 pt-7 sm:flex-row sm:items-end sm:justify-between md:pt-9">
             <div>
               <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
@@ -587,7 +601,7 @@ function Dashboard() {
                       </h2>
                       <p className="mt-1 text-sm text-muted-foreground">{section.summary}</p>
                     </div>
-                    {section.id === active?.id && section.metrics.length > 0 &&
+                    {!offlineDemo && section.id === active?.id && section.metrics.length > 0 &&
                       <SectionExport section={section} reportEnvironment={backendEnv} {...exportProps} />}
                   </div>
 
@@ -739,10 +753,10 @@ function Dashboard() {
         </Tabs>
         <DrilldownDialog
           key={selectedMetric ? `${selectedCategory}:${selectedMetric.id}` : 'closed'}
-          thresholdAction={thresholdName &&
+          thresholdAction={!offlineDemo && thresholdName &&
             <MetricThresholdEditor key={thresholdName} metricName={thresholdName}
               unit={selectedMetric?.unit} onSaved={overviewResult.refetch} />}
-          exportAction={selectedSection && selectedMetric &&
+          exportAction={!offlineDemo && selectedSection && selectedMetric &&
             <SectionExport section={selectedSection} metric={selectedMetric} {...exportProps} />}
           metric={selectedMetric}
           category={selectedCategory}

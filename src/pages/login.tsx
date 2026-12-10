@@ -1,5 +1,5 @@
-import { ApiError, verifyAccess, TOKEN_KEY } from '@/lib/api';
-import { useState, type FormEvent } from 'react';
+import { ApiError, isSessionApiUnavailable, verifyAccess, TOKEN_KEY } from '@/lib/api';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Redirect, useLocation } from 'wouter';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -8,7 +8,7 @@ import { ProjectIdentity } from '@/components/project-identity';
 import { useAuth } from '@/lib/auth';
 
 export default function Login() {
-  const { user, signIn } = useAuth();
+  const { user, offlineDemo, openOfflineDemo, signIn } = useAuth();
   const [, navigate] = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -16,7 +16,17 @@ export default function Login() {
   const [submitting, setSubmitting] = useState<'manual' | 'viewer' | null>(null);
   const [error, setError] = useState('');
 
-  if (user) {
+  useEffect(() => {
+    if (user || offlineDemo || submitting) return;
+    const controller = new AbortController();
+    verifyAccess('', AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]))
+      .catch(cause => {
+        if (!controller.signal.aborted && isSessionApiUnavailable(cause)) openOfflineDemo();
+      });
+    return () => controller.abort();
+  }, [user, offlineDemo, submitting, openOfflineDemo]);
+
+  if (user || offlineDemo) {
     return <Redirect to="/" />;
   }
 
@@ -46,6 +56,8 @@ export default function Login() {
     } catch (cause) {
       if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
         setError(mode === 'viewer' ? 'O acesso em modo de leitura está indisponível.' : 'E-mail ou senha inválidos.');
+      } else if (isSessionApiUnavailable(cause)) {
+        openOfflineDemo();
       } else {
         setError('Não foi possível conectar à API do Dashboard. Aguarde a conexão com o backend e tente novamente.');
       }

@@ -31,6 +31,7 @@ export function HeaderActions({user, initials, alerts, scope, onSelect, onSignOu
     : sessionRole === 'error' ? 'Não foi possível consultar as permissões.' : 'Consultando permissões…';
 
   useEffect(() => {
+    if (!user?.email) return;
     let active = true;
     getSession().then(session => {
       if (active) setSessionRole(session.role);
@@ -94,7 +95,7 @@ export function HeaderActions({user, initials, alerts, scope, onSelect, onSignOu
         </ul>
       </section>
     <span className="hidden h-7 w-px bg-muted sm:block" />
-        <button type="button" aria-label="Abrir perfil" aria-expanded={profileOpen} aria-controls={profileId}
+        {user && <><button type="button" aria-label="Abrir perfil" aria-expanded={profileOpen} aria-controls={profileId}
           onClick={() => setOpenPanel(profileOpen ? null : 'profile')}
           data-testid="text-team-avatar"
           className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-accent text-[10px] font-bold tracking-wide text-primary hover:bg-accent">
@@ -111,5 +112,6 @@ export function HeaderActions({user, initials, alerts, scope, onSelect, onSignOu
           <LogOut size={16} aria-hidden="true" /> Sair
         </Button>
       </section>
+      </>}
   </div>;
 }

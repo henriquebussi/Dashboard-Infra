@@ -14,8 +14,10 @@
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '';
 export const TOKEN_KEY = 'sb100.access';
-export function verifyAccess(authorization: string) {
-  return apiFetch<{email: string}>('/session', {headers: {Authorization: authorization}});
+export async function verifyAccess(authorization: string, signal = AbortSignal.timeout(5000)) {
+  const session = await apiFetch<{email: string}>('/session', { signal, headers: {Authorization: authorization} });
+  if (typeof session?.email !== 'string') throw new SyntaxError('Resposta inválida da API de sessão');
+  return session;
 }
 
 // ---------------------------------------------------------------------------
@@ -30,6 +32,12 @@ export class ApiError extends Error {
     super(`API ${status}: ${detail}`);
     this.name = 'ApiError';
   }
+}
+
+export function isSessionApiUnavailable(error: unknown) {
+  if (error instanceof ApiError) return error.status === 404 || error.status === 405 || error.status >= 500;
+  return error instanceof TypeError || error instanceof SyntaxError ||
+    (error instanceof DOMException && error.name === 'TimeoutError');
 }
 
 // ---------------------------------------------------------------------------

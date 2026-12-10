@@ -15,8 +15,8 @@ import {
 } from 'wouter';
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
-  if (!user) return <Redirect to="/login" />;
+  const { user, offlineDemo } = useAuth();
+  if (!user && !offlineDemo) return <Redirect to="/login" />;
   return <>{children}</>;
 }
 
