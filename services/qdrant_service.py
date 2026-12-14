@@ -53,6 +53,19 @@ async def get_collections(env: Environment) -> QdrantCollections:
     )
 
 
+def _dense_vector_profiles(vectors):
+    if not isinstance(vectors, dict):
+        return None
+    candidates = [(None, vectors)] if isinstance(vectors.get("size"), int) else sorted(vectors.items())
+    return [
+        {"name": name, "size": config["size"], "distance": config["distance"]}
+        for name, config in candidates
+        if isinstance(config, dict)
+        and type(config.get("size")) is int and config["size"] > 0
+        and isinstance(config.get("distance"), str)
+    ] or (None if vectors else [])
+
+
 async def get_collection_metrics(env: Environment, name: str) -> QdrantCollectionMetrics:
     if name in ("", ".", "..") or "/" in name or "\\" in name:
         raise HTTPException(422, "Nome de coleção inválido.")
@@ -60,6 +73,11 @@ async def get_collection_metrics(env: Environment, name: str) -> QdrantCollectio
     optimizer_status = result.get("optimizer_status")
     if isinstance(optimizer_status, dict):
         optimizer_status = "error" if "error" in optimizer_status else None
+    config = result.get("config")
+    params = config.get("params") if isinstance(config, dict) else None
+    params = params if isinstance(params, dict) else {}
+    payload_schema = result.get("payload_schema")
+    sparse_vectors = params.get("sparse_vectors")
     try:
         return QdrantCollectionMetrics(
             name=name,
@@ -69,6 +87,11 @@ async def get_collection_metrics(env: Environment, name: str) -> QdrantCollectio
             points_count=result.get("points_count"),
             indexed_vectors_count=result.get("indexed_vectors_count"),
             segments_count=result.get("segments_count"),
+            shard_number=params.get("shard_number"),
+            replication_factor=params.get("replication_factor"),
+            indexed_payload_fields=len(payload_schema) if isinstance(payload_schema, dict) else None,
+            dense_vectors=_dense_vector_profiles(params.get("vectors")),
+            sparse_vector_count=len(sparse_vectors) if isinstance(sparse_vectors, dict) else None,
         )
     except ValueError as exc:
         raise HTTPException(502, "O Qdrant retornou métricas inválidas para a coleção.") from exc

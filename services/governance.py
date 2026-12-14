@@ -45,3 +45,20 @@ def save_threshold(config, actor):
 def audit_entries():
     with database() as db:
         return [AuditLogEntry.model_validate_json(row[0]) for row in db.execute("SELECT payload FROM audit ORDER BY rowid DESC")]
+
+
+def reset_threshold(name: str, actor: str) -> MetricThresholdConfig | None:
+    default = metrics_store.get_threshold(name)
+    with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("DELETE FROM thresholds WHERE name=? RETURNING payload", (name,)).fetchone()
+        if row:
+            entry = AuditLogEntry(
+                user_id=actor, targeted_metric=name,
+                action_type=AuditActionType.THRESHOLD_UPDATE,
+                reason="Limites padrão restaurados.",
+                previous_value=MetricThresholdConfig.model_validate_json(row[0]).model_dump(mode="json"),
+                new_value=default.model_dump(mode="json") if default else None,
+            )
+            db.execute("INSERT INTO audit VALUES (?)", (entry.model_dump_json(),))
+    return default

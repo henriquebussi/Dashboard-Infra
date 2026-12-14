@@ -275,6 +275,14 @@ async def update_metric_threshold(
     return config
 
 
+@router.delete("/thresholds/{metric_name}", response_model=MetricThresholdConfig | None)
+def reset_metric_threshold(
+    metric_name: str,
+    admin: UserRBACContext = Depends(require_role(UserRole.INFRA_ADMIN)),
+):
+    return governance.reset_threshold(metric_name, admin.user_id)
+
+
 @router.get(
     "/thresholds",
     response_model=List[MetricThresholdConfig],

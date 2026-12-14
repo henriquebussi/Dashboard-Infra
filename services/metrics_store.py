@@ -145,8 +145,8 @@ class MetricsStore:
                 current_value=74.2,
                 severity=AlertSeverity.WARNING,
                 suggested_action=(
-                    "Scale database tier to db-custom-16-65536 or enable Cloud SQL Query Insights "
-                    "to terminate blocking lock queries."
+                    "Avalie redimensionar a instância para db-custom-16-65536 ou use o Query Insights "
+                    "do Cloud SQL para identificar as consultas que causam bloqueios antes de interrompê-las."
                 ),
                 resource_id="orders-primary",
                 triggered_at=now - timedelta(minutes=42),
@@ -156,8 +156,8 @@ class MetricsStore:
                 current_value=23.0,
                 severity=AlertSeverity.CRITICAL,
                 suggested_action=(
-                    "Check BigQuery batch job error logs for schema mismatch; restart worker pool "
-                    "and review Pub/Sub dead-letter queue."
+                    "Confira se os registros das tarefas em lote do BigQuery indicam incompatibilidade de esquema. "
+                    "Revise a fila de mensagens não entregues do Pub/Sub e avalie reiniciar os processos de execução."
                 ),
                 resource_id="analytics-warehouse",
                 triggered_at=now - timedelta(minutes=15),
@@ -167,7 +167,7 @@ class MetricsStore:
                 current_value=76.8,
                 severity=AlertSeverity.WARNING,
                 suggested_action=(
-                    "Configure Object Lifecycle Management to migrate objects >30 days to Coldline Storage."
+                    "Configure regras de ciclo de vida para mover objetos com mais de 30 dias para a classe Coldline."
                 ),
                 resource_id="media-archive",
                 triggered_at=now - timedelta(hours=2),

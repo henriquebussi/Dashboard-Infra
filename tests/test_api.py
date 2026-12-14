@@ -408,3 +408,23 @@ def test_new_database_has_no_default_account(email):
     assert response.status_code == 401
     assert client.get("/api/v1/session", auth=(email, "123")).status_code == 401
     assert client.get("/api/v1/accounts", headers={"Authorization": "Bearer test-admin"}).json() == []
+
+
+@pytest.mark.parametrize("name", ["cloud.cpu_percent", "test.custom_metric"])
+def test_reset_threshold_removes_override_and_audits_once(name):
+    api = TestClient(app)
+    admin = {"Authorization": "Bearer test-admin"}
+    viewer = {"Authorization": "Bearer test-viewer"}
+    path = f"/api/v1/thresholds/{name}"
+    rules_path = "/api/v1/thresholds"
+    default = next((rule for rule in api.get(rules_path, headers=admin).json() if rule["metric_name"] == name), None)
+    assert api.post(rules_path, headers=admin, json={
+        "metric_name": name, "operator": ">", "warning_threshold": 97, "critical_threshold": 99,
+    }).status_code == 200
+    assert api.delete(path, headers=viewer).status_code == 403
+    assert api.delete(path, headers=admin).json() == default
+    assert api.delete(path, headers=admin).json() == default
+    assert next((rule for rule in api.get(rules_path, headers=admin).json() if rule["metric_name"] == name), None) == default
+    resets = [entry for entry in audit_entries() if entry.reason == "Limites padrão restaurados."]
+    assert len(resets) == 1
+    assert resets[0].previous_value["warning_threshold"] == 97

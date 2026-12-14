@@ -496,6 +496,11 @@ export interface QdrantCollectionMetrics {
   points_count: number | null;
   indexed_vectors_count: number | null;
   segments_count: number | null;
+  shard_number?: number | null;
+  replication_factor?: number | null;
+  indexed_payload_fields?: number | null;
+  dense_vectors?: { name: string | null; size: number; distance: string }[] | null;
+  sparse_vector_count?: number | null;
 }
 
 export function fetchQdrantMetrics(env: Environment, signal: AbortSignal) {
@@ -539,6 +544,10 @@ export type MetricThreshold = {
   warning_threshold: number;
   critical_threshold: number;
 };
+
+export function resetMetricThreshold(metricName: string) {
+  return apiFetch<MetricThreshold | null>(`/thresholds/${encodeURIComponent(metricName)}`, { method: 'DELETE' });
+}
 
 export function getMetricThresholds() {
   return apiFetch<MetricThreshold[]>('/thresholds');

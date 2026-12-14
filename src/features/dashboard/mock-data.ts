@@ -90,7 +90,7 @@ export const sections: SectionData[] = [
       metric('locks', 'Esperas de bloqueio', '14', '+3', 'up', 'Quantidade de esperas por bloqueio de linha no InnoDB, por intervalo.', resourceBreakdown(['8 esperas', '4 esperas', '2 esperas'], 'esperas de bloqueio')),
       metric('slow-queries', 'Consultas lentas', '27', '−6.2%', 'down', 'Consultas registradas com duração de pelo menos 500 ms nesta janela.', resourceBreakdown(['12 consultas', '8 consultas', '5 consultas', '2 consultas'], 'consultas lentas', 0), 'warning', 'Otimizar a consulta'),
       metric('response-time', 'Tempo médio de resposta', '42 ms', '−4.8%', 'down', 'Latência média das consultas observadas pelo Query Insights.', resourceBreakdown(['31 ms', '48 ms', '56 ms', '34 ms'], 'milissegundos')),
-      metric('cpu-io', 'Utilização de CPU', '71%', '+9.3%', 'up', 'Percentual médio de CPU nas instâncias Cloud SQL monitoradas.', resourceBreakdown(['84% CPU', '71% CPU', '59% CPU', '44% CPU'], 'utilização', 0), 'critical', 'Escalar a camada do banco'),
+      metric('cpu-io', 'Utilização de CPU', '71%', '+9.3%', 'up', 'Percentual médio de CPU nas instâncias Cloud SQL monitoradas.', resourceBreakdown(['84% CPU', '71% CPU', '59% CPU', '44% CPU'], 'utilização', 0), 'critical', 'Avaliar o redimensionamento do banco'),
       metric('replication', 'Atraso de replicação', '1.8 s', '+0.4 s', 'up', 'Atraso em relação ao primário nas réplicas de leitura entre regiões.', resourceBreakdown(['0.8 s', '1.8 s', '0.4 s'], 'segundos', 1), 'warning', 'Inspecionar a saúde das réplicas'),
     ],
     series: [
@@ -130,7 +130,7 @@ export const sections: SectionData[] = [
   {
     id: 'processing', title: 'Processamento', eyebrow: 'ORQUESTRAÇÃO DE JOBS', summary: 'Profundidade da fila e saúde da execução',
     metrics: [
-      metric('queued', 'Jobs na fila', '1,284', '+14.2%', 'up', 'Jobs aguardando um worker ficar disponível.', resourceBreakdown(['482 jobs', '338 jobs', '276 jobs', '188 jobs'], 'na fila', 0), 'warning', 'Adicionar capacidade de workers'),
+      metric('queued', 'Jobs na fila', '1,284', '+14.2%', 'up', 'Jobs aguardando um worker ficar disponível.', resourceBreakdown(['482 jobs', '338 jobs', '276 jobs', '188 jobs'], 'na fila', 0), 'warning', 'Aumentar a capacidade de processamento'),
       metric('running', 'Jobs em execução', '342', '+4.8%', 'up', 'Jobs em execução ativa nos pools de processamento.', resourceBreakdown(['128 jobs', '94 jobs', '72 jobs', '48 jobs'], 'em execução')),
       metric('processing-time', 'Tempo médio de processamento', '3m 42s', '−8.1%', 'down', 'Tempo médio, em tempo real, do início até a conclusão com sucesso.', resourceBreakdown(['2m 48s', '3m 16s', '4m 22s', '4m 01s'], 'duração')),
       metric('failures', 'Falhas de jobs', '23', '+9', 'up', 'Jobs com falha ou tempo esgotado na janela de análise atual.', resourceBreakdown(['12 falhas', '6 falhas', '3 falhas', '2 falhas'], 'falhas', 0), 'critical', 'Inspecionar execuções com falha'),
@@ -145,7 +145,7 @@ export const sections: SectionData[] = [
     metrics: [
       metric('tokens-day', 'Tokens / dia', '8.42M', '+18.6%', 'up', 'Tokens processados pelos endpoints de modelo gerenciados nesta janela.', resourceBreakdown(['3.82M', '2.16M', '1.42M', '1.02M'], 'tokens')),
       metric('model-cost', 'Custo / modelo', '$1,284', '+7.4%', 'up', 'Custo estimado de inferência agrupado por família de modelos.', resourceBreakdown(['$642 · Gemini 1.5 Pro', '$318 · Gemini Flash', '$204 · Claude 3.5', '$120 · Embeddings'], 'USD')),
-      metric('error-rate', 'Taxa de erro', '0.84%', '+0.21%', 'up', 'Requisições de inferência com falha em relação ao total de requisições.', resourceBreakdown(['1.2%', '0.8%', '0.4%', '0.3%'], 'taxa de erro', 0), 'warning', 'Revisar erros do endpoint'),
+      metric('error-rate', 'Taxa de erro', '0.84%', '+0.21%', 'up', 'Requisições de inferência com falha em relação ao total de requisições.', resourceBreakdown(['1.2%', '0.8%', '0.4%', '0.3%'], 'taxa de erro', 0), 'warning', 'Revisar erros no ponto de acesso do modelo'),
       metric('rate-limits', 'Requisições limitadas', '128', '−12.4%', 'down', 'Requisições limitadas após atingir as cotas configuradas.', resourceBreakdown(['62 requisições', '34 requisições', '21 requisições', '11 requisições'], 'requisições')),
     ],
     series: [{ name: 'Tokens (milhões)', values: [4.1, 3.8, 3.6, 3.5, 3.8, 4.4, 5.1, 6.2, 7.1, 6.8, 6.4, 6.9, 7.4, 8.2, 7.8, 7.6, 8.1, 8.6, 8.3, 7.9, 7.3, 6.8, 5.9, 5.0] }],

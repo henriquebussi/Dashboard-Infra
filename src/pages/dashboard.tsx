@@ -11,6 +11,7 @@ import {
   getScopedSection,
   sanitizeRealSections,
   serviceSection,
+  searchText,
 } from '@/features/dashboard/dashboardScope';
 import { QdrantCard, qdrantDemoNames } from '@/features/dashboard/QdrantCard';
 import { RecommendationsPanel } from '@/features/dashboard/RecommendationsPanel';
@@ -124,6 +125,7 @@ function Dashboard() {
   const backendEnv = envToBackend(environment);
   const qdrantArea = activeSection === 'qdrant';
   const [collection, setCollection] = useState('');
+  const [collectionSearch, setCollectionSearch] = useState('');
   const qdrantPoll = useAsyncPoll(async signal => ({
     env: backendEnv,
     summary: await fetchQdrantMetrics(backendEnv, signal),
@@ -136,7 +138,9 @@ function Dashboard() {
     refetch: qdrantPoll.refetch,
   };
   const names = realMode ? qdrant.data?.collection_names ?? [] : qdrantDemoNames;
-  const selectedCollection = names.includes(collection) ? collection : names[0];
+  const searchTerm = searchText(collectionSearch);
+  const visibleCollections = names.filter(name => searchText(name).includes(searchTerm));
+  const selectedCollection = visibleCollections.includes(collection) ? collection : visibleCollections[0];
   function changeArea(area: string) {
     setService(ALL_SERVICES);
     setSearch('');
@@ -340,6 +344,8 @@ function Dashboard() {
   }
 
   function handleDataModeChange(mode: DataMode) {
+    setCollectionSearch('');
+    setCollection('');
     setSelection(null);
     setRange(undefined);
     setDataMode(mode);
@@ -495,14 +501,23 @@ function Dashboard() {
               environment={environment}
               realMode={realMode}
               area={activeSection}
-              setEnvironment={value => { setSelection(null); setRange(undefined); setEnvironment(value); setCollection(''); }}
+              setEnvironment={value => { setSelection(null); setRange(undefined); setEnvironment(value); setCollection(''); setCollectionSearch(''); }}
               collectionScope={qdrantArea && names.length > 0 && (
-                <label className="flex min-w-0 items-center gap-2 text-xs font-medium">Coleção
-                  <select className="h-9 w-44 max-w-full truncate rounded-md border border-input bg-card px-2.5 focus-visible:outline-2 focus-visible:outline-ring" value={selectedCollection}
-                    onChange={event => setCollection(event.target.value)}>
-                    {names.map(name => <option key={name}>{name}</option>)}
-                  </select>
-                </label>
+                <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,13rem)_minmax(0,13rem)]">
+                  <label className="grid min-w-0 gap-1 text-xs font-medium">Filtrar coleções
+                    <input type="search" value={collectionSearch}
+                      className="h-9 min-w-0 rounded-md border border-input bg-card px-2.5"
+                      onChange={event => setCollectionSearch(event.target.value)} />
+                  </label>
+                  <label className="grid min-w-0 gap-1 text-xs font-medium">Coleção
+                    <select className="h-9 min-w-0 truncate rounded-md border border-input bg-card px-2.5"
+                      value={selectedCollection ?? ''} disabled={!visibleCollections.length}
+                      onChange={event => setCollection(event.target.value)}>
+                      {!visibleCollections.length && <option value="">Nenhuma coleção encontrada</option>}
+                      {visibleCollections.map(name => <option key={name}>{name}</option>)}
+                    </select>
+                  </label>
+                </div>
               )}
               service={service}
               setService={setService}

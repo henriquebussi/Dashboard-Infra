@@ -2,7 +2,7 @@ import { resources, type Environment, type Metric, type SectionData } from './mo
 
 export const ALL_SERVICES = 'Todos os serviços';
 
-function searchText(value: string) {
+export function searchText(value: string) {
   return value.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
 }
 

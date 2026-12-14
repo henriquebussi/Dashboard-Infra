@@ -20,7 +20,7 @@ const capacityChecks: Record<string, string> = {
 
 const eventChecks: Record<string, string> = {
   'database.slow-queries': 'Agrupe as consultas lentas por assinatura e confira o plano de execução das que mais se repetem.',
-  'processing.failures': 'Compare as execuções com falha por job e mensagem de erro para identificar se a mesma etapa se repete.',
+  'processing.failures': 'Compare as execuções com falha por tarefa e mensagem de erro para identificar se a mesma etapa se repete.',
   'tokens.rate-limits': 'Compare os horários das requisições limitadas com a concorrência e as tentativas repetidas do cliente Vertex AI.',
 };
 

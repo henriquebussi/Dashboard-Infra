@@ -313,3 +313,10 @@ def test_slow_query_summary_filters_durations_and_reports_scan_limit(monkeypatch
     assert result.capped
     assert result.total_count == 1
     assert result.entries[0]["duration_ms"] == 500
+
+
+@pytest.mark.parametrize(("field", "state"), [("queued_jobs", "pending"), ("running_jobs", "running")])
+def test_processing_chart_definitions_use_bigquery_job_state(field, state):
+    definition = METRIC_DEFINITIONS[f"processing.{field}"]
+    assert definition.gcp_metric_types == ["bigquery.googleapis.com/job/num_in_flight"]
+    assert definition.filter_template == f'metric.labels.state="{state}"'

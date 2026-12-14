@@ -54,6 +54,12 @@ class QdrantPerformance(BaseModel):
     average_latency_ms: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
+class QdrantVectorProfile(BaseModel):
+    name: str | None = None
+    size: int = Field(gt=0, strict=True)
+    distance: str
+
+
 class QdrantCollectionMetrics(BaseModel):
     name: str
     observed_at: datetime
@@ -62,6 +68,12 @@ class QdrantCollectionMetrics(BaseModel):
     points_count: int | None = Field(default=None, ge=0, strict=True)
     indexed_vectors_count: int | None = Field(default=None, ge=0, strict=True)
     segments_count: int | None = Field(default=None, ge=0, strict=True)
+
+    shard_number: int | None = Field(default=None, gt=0, strict=True)
+    replication_factor: int | None = Field(default=None, gt=0, strict=True)
+    indexed_payload_fields: int | None = Field(default=None, ge=0)
+    dense_vectors: list[QdrantVectorProfile] | None = None
+    sparse_vector_count: int | None = Field(default=None, ge=0)
 
 
 class TimePeriod(str, Enum):
@@ -1447,7 +1459,7 @@ if __name__ == "__main__":
         metric_id="cpu-io",
         current_value=71.0,
         severity=AlertSeverity.CRITICAL,
-        suggested_action="Scale database tier or optimize hot queries",
+        suggested_action="Avalie redimensionar a instância do banco ou otimizar as consultas que mais consomem recursos.",
         resource_id="orders-primary",
     )
 

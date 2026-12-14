@@ -30,12 +30,12 @@ def evaluate_local_alerts(
         "database.slow_queries_count": ("database.slow-queries", "Abra as consultas lentas e confira o plano de execução e os índices das consultas recorrentes."),
         "database.avg_response_time_ms": ("database.response-time", "Compare a latência no Query Insights com o volume de consultas e examine as consultas mais lentas."),
         "database.replication_lag_seconds": ("database.replication", "Verifique a carga da réplica e se há transações longas atrasando a aplicação das alterações."),
-        "cloud.cpu_percent": ("cloud.cpu", "Scale out Compute Engine instance group or investigate runaway processes."),
-        "cloud.uptime_percent": ("cloud.uptime", "Investigate VM node reboots and zone availability incidents."),
-        "storage.bucket_volume_usage_percent": ("storage.buckets", "Enforce object lifecycle rules or archive cold objects to Nearline/Coldline."),
-        "processing.failure_counts": ("processing.failures", "Review BigQuery job error logs and query syntax/quota exhaustion."),
-        "tokens.error_rate_percent": ("tokens.error-rate", "Inspect Vertex AI model invocation latencies and quota limits."),
-        "sla.availability_percent": ("sla.availability", "Initiate high-severity platform incident triage."),
+        "cloud.cpu_percent": ("cloud.cpu", "Investigue processos com consumo elevado de CPU e avalie se o grupo de instâncias do Compute Engine precisa de mais capacidade."),
+        "cloud.uptime_percent": ("cloud.uptime", "Verifique se houve reinicializações de VMs ou incidentes de disponibilidade na zona."),
+        "storage.bucket_volume_usage_percent": ("storage.buckets", "Aplique regras de ciclo de vida ou mova objetos pouco acessados para as classes Nearline ou Coldline."),
+        "processing.failure_counts": ("processing.failures", "Revise os registros de erro das tarefas do BigQuery e verifique a sintaxe das consultas e o uso das cotas."),
+        "tokens.error_rate_percent": ("tokens.error-rate", "Confira a latência das chamadas aos modelos do Vertex AI e os limites das cotas."),
+        "sla.availability_percent": ("sla.availability", "Inicie a triagem do incidente de alta gravidade na plataforma."),
     }
     for name, config in thresholds().items():
         category, _, field = name.partition(".")

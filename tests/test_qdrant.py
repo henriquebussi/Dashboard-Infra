@@ -43,7 +43,13 @@ def test_qdrant_routes_return_only_collection_metrics(monkeypatch):
         assert request.url.raw_path == b"/collections/minha%20cole%C3%A7%C3%A3o"
         return httpx.Response(200, json={"result": {
             "status": "yellow", "optimizer_status": "ok", "points_count": 30,
-            "indexed_vectors_count": 0, "config": {"private": "not forwarded"},
+            "indexed_vectors_count": 0,
+            "config": {"private": "not forwarded", "params": {
+                "shard_number": 2, "replication_factor": 1,
+                "vectors": {"text": {"size": 384, "distance": "Cosine", "private": "not forwarded"}},
+                "sparse_vectors": {},
+            }},
+            "payload_schema": {"private_field": {"data_type": "keyword"}},
         }})
 
     client = httpx.AsyncClient
@@ -64,6 +70,9 @@ def test_qdrant_routes_return_only_collection_metrics(monkeypatch):
     assert detail == {
         "name": "minha coleção", "status": "yellow", "optimizer_status": "ok",
         "points_count": 30, "indexed_vectors_count": 0, "segments_count": None,
+        "shard_number": 2, "replication_factor": 1, "indexed_payload_fields": 1,
+        "dense_vectors": [{"name": "text", "size": 384, "distance": "Cosine"}],
+        "sparse_vector_count": 0,
     }
     assert api.get(path + "/collection", params={"name": "../metrics"}, headers=headers).status_code == 422
 

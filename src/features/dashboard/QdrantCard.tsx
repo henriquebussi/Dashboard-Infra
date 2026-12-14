@@ -1,4 +1,4 @@
-import { fetchQdrantCollectionMetrics, fetchQdrantPerformance, type QdrantCollections, type Environment } from '@/lib/api';
+import { fetchQdrantCollectionMetrics, fetchQdrantPerformance, type QdrantCollections, type QdrantCollectionMetrics, type Environment } from '@/lib/api';
 import { useAsyncPoll } from '@/lib/useMetrics';
 import { CollectionStatus } from './CollectionStatus';
 
@@ -23,13 +23,24 @@ function CollectionDetails({ env, name, demo }: { env: Environment; name: string
     signal => fetchQdrantCollectionMetrics(env, name, signal), POLL_MS, [env, name], !demo,
   );
   const fixture = demoCollections[name as keyof typeof demoCollections];
-  const data = demo ? { ...fixture, status: 'green', optimizer_status: 'ok' } : liveData;
+  const data: Partial<QdrantCollectionMetrics> | null = demo ? {
+    ...fixture, status: 'green', optimizer_status: 'ok', shard_number: 1, replication_factor: 1,
+    indexed_payload_fields: 2, sparse_vector_count: 0,
+    dense_vectors: [{ name: null, size: 384, distance: 'Cosine' }],
+  } : liveData;
   const rows = data ? [
     ['Estado da coleção', data.status && (collectionStatuses.get(data.status) ?? data.status)],
     ['Otimizador', data.optimizer_status && (optimizerStatuses.get(data.optimizer_status) ?? data.optimizer_status)],
     ['Pontos (aprox.)', data.points_count],
     ['Vetores indexados (aprox.)', data.indexed_vectors_count],
     ['Segmentos', data.segments_count],
+  ] as const : [];
+
+  const configuration = data ? [
+    ['Fragmentos (shards)', data.shard_number],
+    ['Fator de replicação', data.replication_factor],
+    ['Campos de payload indexados', data.indexed_payload_fields],
+    ['Perfis de vetores esparsos', data.sparse_vector_count],
   ] as const : [];
 
   return (
@@ -53,6 +64,21 @@ function CollectionDetails({ env, name, demo }: { env: Environment; name: string
           ))}
         </dl>
       )}
+      {data && <details className="rounded-lg border px-4 py-3 text-sm">
+        <summary className="cursor-pointer font-medium">Configuração da coleção</summary>
+        <dl className="mt-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
+          {configuration.map(([label, value]) => <div key={label} className="min-w-0">
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="font-medium tabular-nums">{value == null ? 'Indisponível' : number.format(value)}</dd>
+          </div>)}
+        </dl>
+        <p className="mt-4 text-xs text-muted-foreground">Perfis de vetores densos</p>
+        {data.dense_vectors?.length ? <ul className="mt-1 space-y-1">
+          {data.dense_vectors.map(vector => <li key={vector.name ?? ''} className="break-words">
+            {vector.name ?? 'Padrão'} · {number.format(vector.size)} dimensões · {vector.distance}
+          </li>)}
+        </ul> : <p>{data.dense_vectors ? 'Nenhum perfil configurado' : 'Indisponível'}</p>}
+      </details>}
     </div>
   );
 }
@@ -76,6 +102,7 @@ export function QdrantCard({ env, name, data, demo = false, ...result }: {
       </p>
       {!demo && <CollectionStatus {...result} hasData={Boolean(data)} observedAt={data?.observed_at}
         detail={result.error?.message.replace(/^API \d+: /, '')} />}
+      {data?.collections === 0 && !demo && <p className="mt-3 text-sm text-muted-foreground">Nenhuma coleção visível neste ambiente.</p>}
       {name && <CollectionDetails key={name} env={env} name={name} demo={demo} />}
       <Performance env={env} demo={demo} />
     </section>

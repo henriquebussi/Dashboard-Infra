@@ -347,3 +347,19 @@ test('demonstration grouping combines existing points without increasing resolut
   assert.deepEqual(Array.from(grouped.series[0].values), [2.5, 8.5, 14.5, 20.5]);
   assert.equal(history.getMetricHistory(metric, '24h', 1, undefined, '1m').series[0].values.length, 24);
 });
+
+test('real processing chart keeps queued and running jobs separate and preserves zero and gaps', () => {
+  const section = mock.sections.find(item => item.id === 'processing');
+  const payload = { data_source: 'gcp', active_alerts: [], processing: {
+    queued_jobs: inputReading({ available: true, source: 'gcp', unit: 'count',
+      time_series: [{ timestamp: '2026-11-18T10:00:00Z', value: 0 }] }),
+    running_jobs: inputReading({ available: true, source: 'gcp', unit: 'count',
+      time_series: [{ timestamp: '2026-11-18T11:00:00Z', value: 3 }] }),
+  } };
+  const [live] = overview.applyOverviewToSections([section], payload);
+  const chart = overview.buildOverviewChart(live, payload);
+  assert.deepEqual(Array.from(chart.series, line => [line.name, Array.from(line.values)]), [
+    ['Tarefas na fila', [0, null]],
+    ['Tarefas em execução', [null, 3]],
+  ]);
+});
