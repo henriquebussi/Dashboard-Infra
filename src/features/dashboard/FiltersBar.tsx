@@ -44,7 +44,7 @@ export function FiltersBar({
   return (
     <div className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between md:px-7">
       <p className="text-sm font-semibold">Filtros</p>
-      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         {/* Period Selector including 1h */}
         {area !== 'qdrant' && <div className="inline-flex h-10 items-center rounded-md border border-input bg-muted/60 p-1" role="group" aria-label="Período" data-testid="filter-period">
           {(['1h', '24h', '7d', '30d'] as Period[]).map((item) => (

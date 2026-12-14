@@ -16,13 +16,13 @@ query parameters already established in the dashboard schema.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import os
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
-from schemas import Environment, GcpResourceMetadata, TimePeriod, UserRBACContext, UserRole
+from schemas import Environment, GCPObservability, GcpResourceMetadata, TimePeriod, UserRBACContext, UserRole
 from security import get_current_user, require_role
 from services.resource_inventory import resource_inventory
 
@@ -414,6 +414,21 @@ async def _monitoring_read(operation):
     except Exception as exc:
         logger.exception("Cloud Monitoring catalog read failed")
         raise HTTPException(503, "Não foi possível consultar o Cloud Monitoring.") from exc
+
+
+@router.get("/gcp/observability", response_model=GCPObservability, tags=["GCP Live Metrics"])
+async def observability(
+    request: Request, env: Environment = Environment.PROD,
+    period: TimePeriod = TimePeriod.TWENTY_FOUR_HOURS,
+    start_time: datetime | None = None, end: datetime | None = None,
+    user: UserRBACContext = Depends(get_current_user),
+):
+    if period == TimePeriod.CUSTOM and (
+        start_time is None or end is None or start_time.utcoffset() is None or end.utcoffset() is None
+        or not timedelta(0) < end - start_time <= timedelta(days=90)
+    ):
+        raise HTTPException(422, "Selecione um intervalo com fuso horário de até 90 dias.")
+    return await _get_gcp_service(request).observability(env, period, start_time, end)
 
 
 @router.get("/gcp/catalog", tags=["GCP Live Metrics"])

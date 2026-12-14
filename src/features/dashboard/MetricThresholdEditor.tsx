@@ -1,7 +1,8 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useAuth } from '@/lib/auth';
+import { useId, useState, type FormEvent } from 'react';
 import { MetricThresholdHistory } from './MetricThresholdHistory';
 import { Settings2 } from 'lucide-react';
-import { getMetricThresholds, getSession, saveMetricThreshold } from '@/lib/api';
+import { getMetricThresholds, saveMetricThreshold } from '@/lib/api';
 
 export function MetricThresholdEditor({metricName, unit, onSaved}: {
   metricName: string;
@@ -10,7 +11,7 @@ export function MetricThresholdEditor({metricName, unit, onSaved}: {
 }) {
   const panelId = useId();
   const [loading, setLoading] = useState(false);
-  const [admin, setAdmin] = useState(false);
+  const admin = useAuth().user?.role === 'INFRA_ADMIN';
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -20,14 +21,6 @@ export function MetricThresholdEditor({metricName, unit, onSaved}: {
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    getSession().then(session => {
-      if (active) setAdmin(session.role === 'INFRA_ADMIN');
-    }).catch(() => {});
-    return () => { active = false; };
-  }, []);
 
   async function openEditor() {
     setOpen(true);

@@ -13,6 +13,8 @@ DEFAULT_ACCOUNTS = (
     ("admin@dashboard", UserRole.INFRA_ADMIN),
 )
 PASSWORD_ITERATIONS = 600_000
+MIN_PASSWORD_LENGTH = 3
+LEGACY_DEMO_PASSWORD = "123"
 SESSION_TTL = 8 * 60 * 60
 
 
@@ -44,7 +46,7 @@ def initialize_accounts() -> None:
             for email, salt, expected, iterations in db.execute(
                 "SELECT email, salt, password_hash, password_iterations FROM accounts"
             ).fetchall():
-                if hmac.compare_digest(password_hash("123", salt, iterations), expected):
+                if hmac.compare_digest(password_hash(LEGACY_DEMO_PASSWORD, salt, iterations), expected):
                     db.execute("UPDATE accounts SET disabled=1 WHERE email=?", (email,))
             db.execute("INSERT INTO account_migrations VALUES ('disable_demo_password')")
 
@@ -59,7 +61,7 @@ def initialize_if_needed() -> None:
 
 
 def credentials_for(email: str, password: str) -> tuple[UserRole, bytes] | None:
-    if not 8 <= len(password) <= 256:
+    if password == LEGACY_DEMO_PASSWORD or not MIN_PASSWORD_LENGTH <= len(password) <= 256:
         return None
     initialize_if_needed()
     with database() as db:

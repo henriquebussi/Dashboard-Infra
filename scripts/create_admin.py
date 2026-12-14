@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from email_validator import EmailNotValidError, validate_email
 
 from schemas import UserRole
-from services.accounts import save_account
+from services.accounts import LEGACY_DEMO_PASSWORD, MIN_PASSWORD_LENGTH, save_account
 
 
 def main() -> None:
@@ -22,8 +22,10 @@ def main() -> None:
         parser.error("Informe um e-mail válido.")
 
     password = getpass("Senha do administrador: ")
-    if not 12 <= len(password) <= 256:
-        parser.error("Use uma senha de 12 a 256 caracteres.")
+    if not MIN_PASSWORD_LENGTH <= len(password) <= 256:
+        parser.error(f"Use uma senha de {MIN_PASSWORD_LENGTH} a 256 caracteres.")
+    if password == LEGACY_DEMO_PASSWORD:
+        parser.error("A antiga senha de demonstração não é permitida.")
     if password != getpass("Confirme a senha: "):
         parser.error("As senhas não coincidem.")
 

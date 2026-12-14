@@ -44,13 +44,25 @@ def list_schedules():
                 db.execute("SELECT id,payload,next_run,last_run,last_status FROM report_schedules ORDER BY next_run")]
 
 
+class ScheduleBusy(Exception):
+    """A scheduler has already claimed this delivery."""
+
+
+def editable_schedule(db, ident):
+    row = db.execute("""SELECT payload,next_run,last_run,last_status,lease_until
+                        FROM report_schedules WHERE id=?""", (ident,)).fetchone()
+    if not row:
+        raise KeyError(ident)
+    if row[4] and datetime.fromisoformat(row[4]) >= now():
+        raise ScheduleBusy
+    return row
+
+
 def save_schedule(config, actor, ident=None):
     with database() as db:
         tables(db)
         db.execute("BEGIN IMMEDIATE")
-        prior = db.execute("SELECT payload,next_run,last_run,last_status FROM report_schedules WHERE id=?", (ident,)).fetchone() if ident else None
-        if ident and not prior:
-            raise KeyError(ident)
+        prior = editable_schedule(db, ident) if ident else None
         ident = ident or str(uuid4())
         previous = json.loads(prior[0]) if prior else None
         due = prior[1] if prior and previous["frequency"] == config["frequency"] else next_run(config["frequency"], now()).isoformat()
@@ -67,9 +79,7 @@ def delete_schedule(ident, actor):
     with database() as db:
         tables(db)
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute("SELECT payload FROM report_schedules WHERE id=?", (ident,)).fetchone()
-        if not row:
-            raise KeyError(ident)
+        row = editable_schedule(db, ident)
         db.execute("DELETE FROM report_schedules WHERE id=?", (ident,))
         entry = AuditLogEntry(user_id=actor, action_type=AuditActionType.CONFIG_CHANGE,
                               targeted_metric=f"report_schedule.{ident}", previous_value=json.loads(row[0]), new_value=None)

@@ -59,35 +59,30 @@ def _extract_metric_rows(payload: DashboardMetricsPayload) -> List[Dict[str, Any
     ]
 
     for cat_name, cat_obj in categories:
-        for field_name, field_val in cat_obj.__dict__.items():
-            if isinstance(field_val, MetricReading):
-                rows.append(
-                    {
-                        "category": cat_name,
-                        "metric": field_name.replace("_", " ").title(),
-                        "metric_id": f"{cat_name.lower().split()[0]}.{field_name}",
-                        "current_value": field_val.current_value,
-                        "unit": (
-                            field_val.unit.value
-                            if hasattr(field_val.unit, "value")
-                            else str(field_val.unit)
-                        ),
-                        "status": (
-                            field_val.status.value
-                            if hasattr(field_val.status, "value")
-                            else str(field_val.status)
-                        ),
-                        "change_pct": (
-                            f"{field_val.change_percentage:+.1f}%"
-                            if field_val.change_percentage is not None
-                            else "N/A"
-                        ),
-                        "source": "demo" if payload.data_source == "demo" else field_val.source,
-                        "available": "Sim" if getattr(field_val, "available", True) else "Não",
-                        "reason": getattr(field_val, "reason", "") or "",
-                    }
-                )
+        for row in _category_rows(cat_obj, payload.data_source):
+            rows.append({"category": cat_name, "metric_id": f"{cat_name.lower().split()[0]}.{row.pop('field')}", **row})
 
+    return rows
+
+
+def _category_rows(category, source):
+    rows = []
+    for name, reading in category:
+        if not isinstance(reading, MetricReading):
+            continue
+        available = reading.available and reading.source != "unavailable"
+        change = reading.change_percentage if available else None
+        rows.append({
+            "metric": name.replace("_", " ").title(),
+            "field": name,
+            "current_value": reading.current_value if available else "Indisponível",
+            "unit": getattr(reading.unit, "value", reading.unit),
+            "status": reading.status.value if available else "N/A",
+            "change_pct": f"{change:+.1f}%" if change is not None else "N/A",
+            "source": "demo" if source == "demo" else reading.source if available else "unavailable",
+            "available": "Sim" if available else "Não",
+            "reason": reading.reason or "",
+        })
     return rows
 
 
@@ -259,7 +254,7 @@ def to_excel_bytes(payload: DashboardMetricsPayload) -> bytes:
     ws_ov.append([])
 
     # All metrics rollup table
-    ws_ov.append(["Category", "Metric Name", "Current Value", "Unit", "Status", "24h Change", "Source", "Available", "Reason"])
+    ws_ov.append(["Category", "Metric Name", "Current Value", "Unit", "Status", "Period change", "Source", "Available", "Reason"])
     header_row_ov = ws_ov.max_row
     for col_idx in range(1, 10):
         cell = ws_ov.cell(header_row_ov, col_idx)
@@ -315,7 +310,7 @@ def to_excel_bytes(payload: DashboardMetricsPayload) -> bytes:
         ws.cell(2, 1).font = bold_cell_font
         ws.append([])
 
-        ws.append(["Metric Name", "Value", "Unit", "Status", "24h Trend / Change", "Source", "Available", "Reason"])
+        ws.append(["Metric Name", "Value", "Unit", "Status", "Period change", "Source", "Available", "Reason"])
         cat_hdr_row = ws.max_row
         for col in range(1, 9):
             cell = ws.cell(cat_hdr_row, col)
@@ -323,28 +318,22 @@ def to_excel_bytes(payload: DashboardMetricsPayload) -> bytes:
             cell.fill = dark_header_fill
             cell.alignment = Alignment(horizontal="center")
 
-        for f_name, f_val in cat_obj.__dict__.items():
-            if isinstance(f_val, MetricReading):
-                status_str = f_val.status.value if hasattr(f_val.status, "value") else str(f_val.status)
-                chg = f"{f_val.change_percentage:+.1f}%" if f_val.change_percentage is not None else "0.0%"
-                unit_str = f_val.unit.value if hasattr(f_val.unit, "value") else str(f_val.unit)
-                src = "demo" if payload.data_source == "demo" else f_val.source
-                avail = "Sim" if getattr(f_val, "available", True) else "Não"
-                rsn = getattr(f_val, "reason", "") or ""
-
-                ws.append([f_name.replace("_", " ").title(), f_val.current_value, unit_str, status_str, chg, src, avail, rsn])
-                r_num = ws.max_row
-                for col in range(1, 9):
-                    c = ws.cell(r_num, col)
-                    c.font = regular_font
-                    c.border = thin_border
-                    if col == 4:
-                        if status_str == "CRITICAL":
-                            c.fill = crit_fill
-                        elif status_str == "WARNING":
-                            c.fill = warn_fill
-                        elif status_str == "HEALTHY":
-                            c.fill = healthy_fill
+        for row in _category_rows(cat_obj, payload.data_source):
+            status_str = row["status"]
+            ws.append([row["metric"], row["current_value"], row["unit"], status_str,
+                       row["change_pct"], row["source"], row["available"], row["reason"]])
+            r_num = ws.max_row
+            for col in range(1, 9):
+                c = ws.cell(r_num, col)
+                c.font = regular_font
+                c.border = thin_border
+                if col == 4:
+                    if status_str == "CRITICAL":
+                        c.fill = crit_fill
+                    elif status_str == "WARNING":
+                        c.fill = warn_fill
+                    elif status_str == "HEALTHY":
+                        c.fill = healthy_fill
 
     # --- Active Alerts Tab ---
     ws_al = wb.create_sheet(title="Active Alerts")
@@ -586,7 +575,7 @@ def to_pdf_bytes(payload: DashboardMetricsPayload) -> bytes:
     all_metrics = _extract_metric_rows(payload)
     for idx, m in enumerate(all_metrics):
         st = m["status"]
-        st_color = "#C5221F" if st == "CRITICAL" else "#B06000" if st == "WARNING" else "#137333"
+        st_color = "#C5221F" if st == "CRITICAL" else "#B06000" if st == "WARNING" else "#137333" if st == "HEALTHY" else "#64748B"
         bg = colors.HexColor("#F8F9FA") if idx % 2 == 1 else colors.white
         metric_rows.append(
             [

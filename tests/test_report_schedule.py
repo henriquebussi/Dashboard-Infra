@@ -124,3 +124,18 @@ def test_due_report_sends_smtp_attachment_and_reschedules(monkeypatch, tmp_path,
     item, = report_schedule.list_schedules()
     assert item["last_status"] == "sent"
     assert datetime.fromisoformat(item["next_run"]) == expected
+
+
+def test_claim_blocks_edit_and_deletion_until_delivery_finishes():
+    client = TestClient(app, headers={"Authorization": "Bearer test-admin"})
+    config = dict(recipient="reader@example.org", environment="PROD", period="7d", frequency="weekly", format="csv")
+    ident = report_schedule.save_schedule(config, "tester")
+    with report_schedule.database() as db:
+        db.execute("UPDATE report_schedules SET next_run=? WHERE id=?", (report_schedule.now().isoformat(), ident))
+    assert report_schedule.claim_due() == (ident, config)
+    path = f"/api/v1/reports/schedules/{ident}"
+    assert client.put(path, json=config).status_code == 409
+    assert client.delete(path).status_code == 409
+    assert report_schedule.claim_due() is None
+    report_schedule.finish(ident, config)
+    assert client.delete(path).status_code == 204

@@ -33,3 +33,29 @@ def test_missing_billing_is_unavailable_without_external_calls(metric_id, enviro
     assert not reading.resources
     client_factory.assert_not_called()
     assert not cache.mock_calls
+
+
+def test_unavailable_cost_is_distinct_from_measured_zero_in_exports():
+    import csv
+    import io
+    from openpyxl import load_workbook
+    from services.export_service import export_metrics_report
+    from services.metrics_store import metrics_store
+
+    payload = metrics_store.get_overview_payload()
+    payload.data_source = "gcp"
+    cost = payload.cloud.estimated_cost_usd
+    cost.current_value = 0
+    cost.source = "unavailable"
+    csv_bytes = export_metrics_report(payload, "csv")[0]
+    rows = csv.reader(io.StringIO(csv_bytes.decode("utf-8-sig")))
+    row = next(row for row in rows if "Estimated Cost Usd" in row)
+    assert row[3] == "Indisponível" and row[5:7] == ["N/A", "N/A"]
+    workbook = load_workbook(io.BytesIO(export_metrics_report(payload, "xlsx")[0]))
+    for sheet, column in [("Executive Overview", 2), ("Cloud & Compute", 1)]:
+        row = next(row for row in workbook[sheet].values if "Estimated Cost Usd" in row)
+        assert row[column] == "Indisponível"
+    cost.source = "gcp"
+    cost.available = True
+    rows = csv.reader(io.StringIO(export_metrics_report(payload, "csv")[0].decode("utf-8-sig")))
+    assert float(next(row for row in rows if "Estimated Cost Usd" in row)[3]) == 0

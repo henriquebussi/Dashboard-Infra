@@ -1,8 +1,7 @@
-import { getSession, loginSession, logoutSession, SESSION_EXPIRED_EVENT } from './api';
+import { type Session, getSession, loginSession, logoutSession, SESSION_EXPIRED_EVENT } from './api';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
-export type AuthUser = {
-  email: string;
+export type AuthUser = Session & {
   name: string;
 };
 
@@ -14,13 +13,13 @@ type AuthContextValue = {
   signOut: () => Promise<void>;
 };
 
-function sessionUser(email: string): AuthUser {
+function sessionUser({ email, role }: Session): AuthUser {
   const name = (email.split('@')[0] ?? '')
     .split(/[._-]+/)
     .filter(Boolean)
     .map(part => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
-  return { email, name: name || email };
+  return { email, role, name: name || email };
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -41,7 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Browser storage may be disabled.
     }
     getSession(AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]))
-      .then(session => { if (!controller.signal.aborted) setUser(sessionUser(session.email)); })
+      .then(session => { if (!controller.signal.aborted) setUser(sessionUser(session)); })
       .catch(() => {})
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
 
@@ -55,7 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(async (email: string, password: string) => {
     const session = await loginSession(email, password);
-    setUser(sessionUser(session.email));
+    setUser(sessionUser(session));
     setOfflineDemo(false);
   }, []);
 

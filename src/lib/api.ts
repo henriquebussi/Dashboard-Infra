@@ -507,7 +507,7 @@ export function fetchQdrantCollectionMetrics(env: Environment, name: string, sig
   return apiFetch<QdrantCollectionMetrics>(`/qdrant/metrics/collection?${params}`, { signal });
 }
 
-type Session = { email: string; role: 'INFRA_ADMIN' | 'VIEW_ONLY' };
+export type Session = { email: string; role: 'INFRA_ADMIN' | 'VIEW_ONLY' };
 
 async function fetchSession(init: RequestInit) {
   const session = await apiFetch<Session>('/session', init);
@@ -622,4 +622,55 @@ export interface QdrantPerformance {
 
 export function fetchQdrantPerformance(env: Environment, signal: AbortSignal) {
   return apiFetch<QdrantPerformance>(`/qdrant/metrics/performance?env=${env}`, { signal });
+}
+
+type ObservationState = 'observed' | 'no_data' | 'not_monitored' | 'unavailable';
+
+export type ServiceObservation = {
+  service: string | null;
+  region: string | null;
+  traffic: {
+    state: ObservationState;
+    requests: number | null;
+    errors_4xx: number | null;
+    errors_5xx: number | null;
+    rate_4xx: number | null;
+    rate_5xx: number | null;
+    mean_per_minute: number | null;
+    peak_per_minute: number | null;
+  };
+  availability: {
+    state: ObservationState;
+    configured_checks: number | null;
+    passed: number | null;
+    probes: number | null;
+    percent: number | null;
+  };
+  growth: {
+    days: number;
+    state: ObservationState;
+    current: number | null;
+    previous: number | null;
+    percent: number | null;
+  }[];
+};
+
+type GcpObservability = {
+  start: string;
+  end: string;
+  history_end: string;
+  warning: string | null;
+  source: 'gcp' | 'cache';
+  unlinked_checks: number | null;
+  total: ServiceObservation;
+  services: ServiceObservation[];
+};
+
+export function fetchGcpObservability(env: Environment, period: Period, range: CalendarRange | undefined, signal: AbortSignal) {
+  const params = new URLSearchParams({ env, period: range ? 'custom' : period });
+  if (range) {
+    params.set('start_time', range.startTime);
+    params.set('end', range.endTime);
+  }
+  return apiFetch<GcpObservability>(`/gcp/observability?${params}`, { signal });
 }

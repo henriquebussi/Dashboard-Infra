@@ -15,7 +15,7 @@ import math
 from datetime import datetime, timezone
 from decimal import Decimal
 from enum import Enum
-from typing import Any, Dict, List, Optional, Set, Union
+from typing import Any, Dict, List, Literal, Optional, Set, Union
 from uuid import UUID, uuid4
 
 from pydantic import (
@@ -1507,3 +1507,57 @@ class DashboardSnapshot(BaseModel):
     title: str = Field(max_length=512)
     scope: str = Field(max_length=1024)
     statistics: list[ExportStatistic] = Field(min_length=1, max_length=64)
+
+
+class ObservationState(str, Enum):
+    OBSERVED = "observed"
+    NO_DATA = "no_data"
+    NOT_MONITORED = "not_monitored"
+    UNAVAILABLE = "unavailable"
+
+
+class TrafficObservation(BaseModel):
+    state: ObservationState
+    requests: int | None = None
+    errors_4xx: int | None = None
+    errors_5xx: int | None = None
+    rate_4xx: float | None = None
+    rate_5xx: float | None = None
+    mean_per_minute: float | None = None
+    peak_per_minute: int | None = None
+
+
+class AvailabilityObservation(BaseModel):
+    state: ObservationState
+    configured_checks: int | None = None
+    passed: int | None = None
+    probes: int | None = None
+    percent: float | None = None
+
+
+class TrafficTrend(BaseModel):
+    days: int
+    state: ObservationState
+    current: int | None = None
+    previous: int | None = None
+    percent: float | None = None
+
+
+class ServiceObservation(BaseModel):
+    service: str | None = None
+    region: str | None = None
+    traffic: TrafficObservation
+    availability: AvailabilityObservation
+    growth: list[TrafficTrend]
+
+
+class GCPObservability(BaseModel):
+    start: datetime
+    end: datetime
+    history_end: datetime
+    scope: str
+    warning: str | None = None
+    unlinked_checks: int | None = None
+    source: Literal["gcp", "cache"] = "gcp"
+    total: ServiceObservation
+    services: list[ServiceObservation]

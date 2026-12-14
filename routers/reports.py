@@ -56,6 +56,8 @@ def update_report_schedule(ident: UUID, config: ReportScheduleInput, admin: User
         raise HTTPException(422, "Selecione uma janela fixa para o agendamento")
     try:
         report_schedule.save_schedule(config.model_dump(mode="json"), admin.user_id, str(ident))
+    except report_schedule.ScheduleBusy:
+        raise HTTPException(409, "Envio em andamento. Tente novamente após a conclusão.")
     except KeyError:
         raise HTTPException(404, "Agendamento não encontrado")
     return {"id": str(ident)}
@@ -65,6 +67,8 @@ def update_report_schedule(ident: UUID, config: ReportScheduleInput, admin: User
 def delete_report_schedule(ident: UUID, admin: UserRBACContext = Depends(require_role(UserRole.INFRA_ADMIN))):
     try:
         report_schedule.delete_schedule(str(ident), admin.user_id)
+    except report_schedule.ScheduleBusy:
+        raise HTTPException(409, "Envio em andamento. Tente novamente após a conclusão.")
     except KeyError:
         raise HTTPException(404, "Agendamento não encontrado")
 
@@ -86,7 +90,7 @@ async def download_performance_report(
     if service is None:
         raise HTTPException(503, "Integração GCP indisponível")
     payload = await service.get_overview_payload(DashboardFilterParams(period=period, env=environment))
-    if payload.data_source != "gcp":
+    if payload.data_source not in ("gcp", "cache"):
         raise HTTPException(503, "Dados reais indisponíveis")
     content, media_type, filename = export_metrics_report(payload, format.value)
     return Response(content, media_type=media_type,

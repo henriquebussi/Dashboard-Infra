@@ -1,9 +1,10 @@
+import { useAuth } from '@/lib/auth';
 import { useEffect, useState, type FormEvent } from 'react';
 import { CalendarDays, Download } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import {
-  createReportSchedule, deleteReportSchedule, downloadPerformanceReport,
-  getReportDeliveryStatus, getSession, listReportSchedules, type ReportScheduleInput,
+  ApiError, createReportSchedule, deleteReportSchedule, downloadPerformanceReport,
+  getReportDeliveryStatus, listReportSchedules, type ReportScheduleInput,
 } from '@/lib/api';
 import { useAsyncPoll } from '@/lib/useMetrics';
 
@@ -14,7 +15,7 @@ const frequencyLabels = {daily: 'Diário', weekly: 'Semanal', monthly: 'Mensal'}
 const deliveryLabels = {sent: 'Enviado', failed: 'Falhou, nova tentativa agendada'};
 
 export function PerformanceReports({ environment, period }: Pick<ReportScheduleInput, 'environment' | 'period'>) {
-  const [admin, setAdmin] = useState(false);
+  const admin = useAuth().user?.role === 'INFRA_ADMIN';
   const [open, setOpen] = useState(false);
   const [config, setConfig] = useState({ ...defaults, environment, period });
   const { data: schedules, loading: schedulesLoading, error: schedulesError, refetch } =
@@ -24,14 +25,6 @@ export function PerformanceReports({ environment, period }: Pick<ReportScheduleI
   const [feedback, setFeedback] = useState('');
   const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    getSession().then(session => {
-      if (active) setAdmin(session.role === 'INFRA_ADMIN');
-    }).catch(() => {});
-    return () => { active = false; };
-  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -89,8 +82,8 @@ export function PerformanceReports({ environment, period }: Pick<ReportScheduleI
       setPendingRemoval(null);
       setFeedback('Agendamento excluído.');
       refetch();
-    } catch {
-      setError('Falha ao excluir agendamento.');
+    } catch (cause) {
+      setError(cause instanceof ApiError && cause.status === 409 ? cause.detail : 'Falha ao excluir agendamento.');
     } finally {
       setBusy(false);
     }
@@ -111,7 +104,7 @@ export function PerformanceReports({ environment, period }: Pick<ReportScheduleI
       className="mt-1 inline-flex items-center gap-2 rounded-md border border-border bg-card px-2 py-1 text-xs font-medium text-primary hover:bg-accent">
       <CalendarDays size={16} aria-hidden="true" /> Relatórios de desempenho
     </DialogTrigger>
-    <DialogContent className="sm:max-w-4xl">
+    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl">
       <DialogTitle>Relatórios de desempenho</DialogTitle>
       <DialogDescription>
         Gere ou agende por e-mail um relatório de métricas reais do ambiente selecionado.
@@ -171,7 +164,7 @@ export function PerformanceReports({ environment, period }: Pick<ReportScheduleI
       {!schedulesError && schedules?.length === 0 && <p className="text-sm text-muted-foreground">Nenhum agendamento cadastrado.</p>}
       <ul className="divide-y divide-border">
         {schedules?.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-          <span className="min-w-0 wrap-anywhere">{item.recipient} · {frequencyLabels[item.frequency]} · {item.environment} · {item.period} · {item.format.toUpperCase()}
+          <span className="min-w-0 flex-1 wrap-anywhere">{item.recipient} · {frequencyLabels[item.frequency]} · {item.environment} · {item.period} · {item.format.toUpperCase()}
             <span className="block text-xs text-muted-foreground">
               {deliveryConfigured === false ? 'Envio pausado' : `Próximo envio ${new Date(item.next_run).toLocaleString('pt-BR')}`}
               {' · '}{item.last_status ? deliveryLabels[item.last_status as keyof typeof deliveryLabels] ?? item.last_status : 'Pendente'}

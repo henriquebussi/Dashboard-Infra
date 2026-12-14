@@ -3,7 +3,6 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Bell, LogOut, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/theme-toggle';
-import { getSession } from '@/lib/api';
 import type { AuthUser } from '@/lib/auth';
 import type { Metric } from './mock-data';
 
@@ -22,24 +21,11 @@ export function HeaderActions({user, initials, alerts, scope, onSelect, onSignOu
   const profileId = useId();
   const usersId = useId();
   const [openPanel, setOpenPanel] = useState<'notifications' | 'profile' | 'users' | null>(null);
-  const [sessionRole, setSessionRole] = useState<'INFRA_ADMIN' | 'VIEW_ONLY' | 'error' | null>(null);
+  const sessionRole = user?.role;
   const notificationsOpen = openPanel === 'notifications';
   const profileOpen = openPanel === 'profile';
   const usersOpen = openPanel === 'users';
-  const role = sessionRole === 'INFRA_ADMIN' ? 'Administrador'
-    : sessionRole === 'VIEW_ONLY' ? 'Somente leitura'
-    : sessionRole === 'error' ? 'Não foi possível consultar as permissões.' : 'Consultando permissões…';
-
-  useEffect(() => {
-    if (!user?.email) return;
-    let active = true;
-    getSession().then(session => {
-      if (active) setSessionRole(session.role);
-    }).catch(() => {
-      if (active) setSessionRole('error');
-    });
-    return () => { active = false; };
-  }, [user?.email]);
+  const role = sessionRole === 'INFRA_ADMIN' ? 'Administrador' : 'Somente leitura';
 
   useEffect(() => {
     if (!openPanel) return;

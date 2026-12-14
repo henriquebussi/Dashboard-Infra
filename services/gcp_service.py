@@ -438,6 +438,7 @@ class GCPMonitoringService:
             open_window=circuit_open_window,
         )
         self._monitoring_client: Optional[MetricServiceClient] = None
+        self._uptime_client = None
         self._semaphore = asyncio.Semaphore(max_concurrency)
         self._log_service = GCPLogService(project_id=project_id, credentials=credentials)
 
@@ -453,6 +454,22 @@ class GCPMonitoringService:
                 kwargs["credentials"] = self._credentials
             self._monitoring_client = MetricServiceClient(**kwargs)
         return self._monitoring_client
+
+    async def read_observability(self, kind, start, end, filters, check_map):
+        from services.gcp_observability import read_checks, read_traffic
+
+        def read():
+            client = self._get_monitoring_client()
+            interval = self._build_interval(start, end)
+            if kind == "uptime":
+                if self._uptime_client is None:
+                    kwargs = {"credentials": self._credentials} if self._credentials else {}
+                    self._uptime_client = monitoring_v3.UptimeCheckServiceClient(**kwargs)
+                return read_checks(client, self._uptime_client, self.project_id, interval, filters, check_map)
+            return read_traffic(client, self.project_id, interval, filters, history=kind == "history")
+
+        async with self._semaphore:
+            return await asyncio.to_thread(read)
 
     @staticmethod
     def _build_interval(
@@ -909,6 +926,47 @@ class CachedGCPMetricsService:
         project, scope, warning = self.resolve_environment(env)
         page = await self._client_for_project(project).list_descriptors(active_only, page_token)
         return {"project": project, "scope": scope, "warning": warning, **page}
+
+    async def observability(self, env: Environment, period: TimePeriod, start=None, end=None):
+        from schemas import GCPObservability, ObservationState
+        from services.gcp_observability import collect
+
+        project, scope, warning = self.resolve_environment(env)
+        if period != TimePeriod.CUSTOM:
+            # Cloud Run request counts can arrive up to two minutes after sampling.
+            end = datetime.now(timezone.utc).replace(second=0, microsecond=0) - timedelta(minutes=2)
+            start = end - timedelta(seconds=_period_to_seconds(period))
+        filters = []
+        if scope == "label-filtered":
+            filters.append(f'resource.labels.{os.environ["GCP_ENV_LABEL"].strip()}={json.dumps(env.value)}')
+        raw_map = os.getenv("GCP_UPTIME_CHECK_SERVICES", "{}") or "{}"
+        key = self.build_metric_cache_key(project, "observability-v1", f"{start}/{end}", 60,
+                                          repr((scope, env.value, filters, raw_map)))
+        cached = await self.cache.get(key)
+        if cached is not None:
+            return GCPObservability.model_validate(cached).model_copy(update={"source": "cache"})
+
+        async def fetch():
+            monitoring = self._client_for_project(project)
+
+            async def run(kind, first, last, conditions):
+                check_map = {}
+                if kind == "uptime":
+                    for name, target in json.loads(raw_map).items():
+                        region, service = target.split("/", 1)
+                        if not region or not service:
+                            raise ValueError("GCP_UPTIME_CHECK_SERVICES requires region/service")
+                        check_map[name] = (region, service)
+                return await monitoring.read_observability(kind, first, last, conditions, check_map)
+
+            result = await collect(run, start, end, scope, warning, filters)
+            states = [result.total.traffic.state, result.total.availability.state,
+                      result.total.growth[0].state]
+            if ObservationState.UNAVAILABLE not in states:
+                await self.cache.set(key, result.model_dump(mode="json"), ttl=self.default_ttl)
+            return result
+
+        return await self._dedup.execute(key, fetch)
 
     async def catalog_series(self, env: Environment, metric_type: str, period: TimePeriod,
                              end: datetime, page_token: str, start_time: Optional[datetime] = None) -> dict:

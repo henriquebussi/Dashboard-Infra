@@ -62,6 +62,15 @@ cp -n .env.example .env
 
 Reinicie o backend após editar o `.env`. Consulte o [inventário de métricas](METRIC_SOURCES.md) para detalhes sobre dados disponíveis.
 
+## Observabilidade do Cloud Run
+
+No modo **Real**, abra **SLA → Fontes e diagnóstico → Tráfego e disponibilidade do Cloud Run**. O frontend consulta `GET /api/v1/gcp/observability` com o ambiente e o período selecionados. O backend usa o cliente Cloud Monitoring e as credenciais ADC existentes, deduplica consultas e reaproveita o cache quando habilitado.
+
+- **Tráfego.** `run.googleapis.com/request_count` é um contador delta por revisão. O painel soma todas as revisões por serviço e região, usa `response_code_class` para contar 4xx e 5xx e divide cada contagem pelo total observado. A média divide o total pela duração da janela em minutos. O pico consolidado usa o maior total simultâneo por minuto. Requisições que não chegam à revisão ficam fora dessa métrica. Períodos predefinidos terminam dois minutos antes do minuto atual para acomodar o atraso de ingestão. Intervalos personalizados de até 90 dias preservam os limites escolhidos. [Descritor do Cloud Run](https://docs.cloud.google.com/monitoring/api/metrics_gcp_p_z#run)
+- **Crescimento.** Para 7, 30 e 90 dias, o painel compara dois blocos consecutivos de dias UTC completos anteriores ao fim selecionado. A comparação exige observações no primeiro e no último dia de cada bloco. Uma base de zero exibe os totais sem percentual. Cobertura histórica esparsa pode deixar horizontes sem comparação. A leitura remota agrega o histórico por dia e consulta até 180 dias.
+- **Disponibilidade.** O backend lista primeiro os Uptime Checks existentes e usa `monitoring.googleapis.com/uptime_check/check_passed` para dividir sondagens que passaram pelo total observado, incluindo resultados falsos. O consolidado é ponderado pelo número de sondagens. Checks com alvo Cloud Run identificável são associados por região e serviço. Para checks por URL em escopo por projeto, configure `GCP_UPTIME_CHECK_SERVICES` no formato da [.env.example](.env.example). Checks sem vínculo ficam fora do SLI. [Métrica de Uptime Checks](https://docs.cloud.google.com/monitoring/charts/uptime-charts)
+- **Escopo e permissões.** A coleta usa o mesmo mapeamento de projetos ou filtro por label do painel. A identidade já configurada precisa de leitura das séries e de listagem de Uptime Checks (`monitoring.timeSeries.list`, `monitoring.uptimeCheckConfigs.list`). Sem checks vinculados, a UI mostra **Sem monitoramento vinculado**. Sem pontos, mostra **Sem amostras**. Falha da API ou de autorização aparece como **Coleta indisponível**. A aplicação só faz leituras. [API de Uptime Checks](https://docs.cloud.google.com/monitoring/api/ref_v3/rest/v3/projects.uptimeCheckConfigs)
+
 ## Relatórios de desempenho
 
 Em **Exportar área → Relatórios de desempenho**, administradores podem gerar um relatório imediatamente ou agendar o envio diário, semanal ou mensal em CSV, XLSX ou PDF. O relatório usa as métricas reais do ambiente selecionado. Os agendamentos e o histórico das alterações ficam no SQLite.

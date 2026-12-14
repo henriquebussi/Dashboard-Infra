@@ -18,6 +18,7 @@ import { assessRecommendations } from '@/features/dashboard/recommendations';
 import { ProjectTelemetry } from '@/features/dashboard/ProjectTelemetry';
 import { MetricSourceOverview } from '@/features/dashboard/MetricSourceOverview';
 import { MetricExplorer } from '@/features/dashboard/MetricExplorer';
+import { GcpObservability } from '@/features/dashboard/GcpObservability';
 import { useCallback, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -753,6 +754,7 @@ function Dashboard() {
                 <ProjectTelemetry key={backendEnv} env={backendEnv} period={period} range={range} periodLabel={periodLabel}
                   onSamples={recordMonitoringSamples} />
                 {activeSection === 'sla' && <MetricSourceOverview />}
+                {activeSection === "sla" && <GcpObservability env={backendEnv} period={period} range={range} />}
                 <MetricExplorer env={backendEnv} period={period} range={range} periodLabel={periodLabel}
                   onSamples={recordMonitoringSamples} />
               </section>
