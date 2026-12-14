@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ApiError, getCatalogSeries, getMetricCatalog, type CatalogPage, type Environment, type Period } from '@/lib/api';
+import { ApiError, getCatalogSeries, getMetricCatalog, type CalendarRange, type CatalogPage, type Environment, type Period } from '@/lib/api';
 
 import { environmentNames, formatSampleTime, metricTitle, readableLabel, sampleValue } from './metricPresentation';
 
@@ -13,7 +13,9 @@ function readError(error: unknown): string {
   return 'Falha de conexão ao consultar o Cloud Monitoring. Tente novamente.';
 }
 
-export function Series({ env, period, type, unit, name, onSamples }: { env: Environment; period: Period; type: string; unit?: string; name?: string; onSamples?: () => void }) {
+type PeriodProps = { env: Environment; period: Period; range?: CalendarRange; periodLabel?: string; onSamples?: () => void };
+
+export function Series({ env, period, range, periodLabel, type, unit, name, onSamples }: PeriodProps & { type: string; unit?: string; name?: string }) {
   const [cursor, setCursor] = useState<{ end: string; token: string } | null>(null);
   const [page, setPage] = useState<CatalogPage>();
   const [error, setError] = useState('');
@@ -21,7 +23,7 @@ export function Series({ env, period, type, unit, name, onSamples }: { env: Envi
   useEffect(() => {
     const controller = new AbortController();
     setPage(undefined); setError('');
-    getCatalogSeries(env, period, type, cursor, controller.signal)
+    getCatalogSeries(env, period, type, cursor, controller.signal, range)
       .then(data => {
         if (!controller.signal.aborted) {
           setPage(data);
@@ -30,14 +32,14 @@ export function Series({ env, period, type, unit, name, onSamples }: { env: Envi
       })
       .catch(e => { if (!controller.signal.aborted) setError(readError(e)); });
     return () => controller.abort();
-  }, [env, period, type, cursor, attempt, onSamples]);
+  }, [env, period, range, type, cursor, attempt, onSamples]);
   if (error) return <div><p role="alert">{error}</p><button onClick={() => setAttempt(a => a + 1)}>Tentar novamente</button></div>;
   if (!page) return <p role="status">Consultando séries…</p>;
   const hasPoints = page.series.some(series => series.points.length > 0);
   return <div className="space-y-3 rounded-lg border p-4">
     <div>
       <h3 className="text-base font-semibold">{metricTitle(type, name)}</h3>
-      <p className="text-muted-foreground">{environmentNames[env]} · Últimas {period}</p>
+      <p className="text-muted-foreground">{environmentNames[env]} · {periodLabel && range ? periodLabel : `Últimas ${period}`}</p>
       <p className="text-xs text-muted-foreground">{formatSampleTime(page.start)} a {formatSampleTime(page.end)} UTC</p>
     </div>
     <details>
@@ -97,7 +99,7 @@ export function Series({ env, period, type, unit, name, onSamples }: { env: Envi
   </div>;
 }
 
-export function Catalog({ env, period, onSamples }: { env: Environment; period: Period; onSamples?: () => void }) {
+export function Catalog({ env, period, range, periodLabel, onSamples }: PeriodProps) {
   const [activeOnly, setActiveOnly] = useState(true);
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof getMetricCatalog>>>();
   const [pageToken, setPageToken] = useState('');
@@ -155,11 +157,12 @@ export function Catalog({ env, period, onSamples }: { env: Environment; period: 
     {selection && catalog && <button className="underline" onClick={() => {
       window.dispatchEvent(new CustomEvent('gcp-pin', {detail: {project: catalog.project, env, metric: selection.type}}));
     }}>Fixar no painel</button>}
-    {selection && <Series key={JSON.stringify([env, selection.type, period])} env={env} period={period} onSamples={onSamples} {...selection} />}
+    {selection && <Series key={JSON.stringify([env, selection.type, period, range?.startTime, range?.endTime])}
+      env={env} period={period} range={range} periodLabel={periodLabel} onSamples={onSamples} {...selection} />}
   </div>;
 }
 
-export function MetricExplorer(props: { env: Environment; period: Period; onSamples?: () => void }) {
+export function MetricExplorer(props: PeriodProps) {
   const [open, setOpen] = useState(false);
   return <details className="mx-4 my-3 rounded border p-3 text-sm md:mx-7"
     onToggle={e => setOpen(e.currentTarget.open)}>

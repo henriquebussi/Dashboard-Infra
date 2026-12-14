@@ -1,10 +1,10 @@
 import type { UseOverviewResult } from '@/lib/useMetrics';
 import { SourceBadge } from './SourceDot';
-import type { Environment, Metric, Period } from './mock-data';
+import type { Environment, Metric } from './mock-data';
 
 type Props = {
   environment: Environment;
-  period: Period;
+  period: string;
   readings: Metric[];
   metricCount: number;
   overviewResult: UseOverviewResult;

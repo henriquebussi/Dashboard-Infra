@@ -4,8 +4,9 @@
  * even when live GCP Monitoring credentials are not configured.
  */
 
-import type { MetricReadingDto, OverviewResponse } from '@/lib/api';
+import type { Bucket, CalendarRange, MetricReadingDto, OverviewResponse } from '@/lib/api';
 import type { Metric, SectionData } from '@/features/dashboard/mock-data';
+import { getTimedMetricHistory } from '@/features/dashboard/metricHistory';
 
 type MetricKeyMap = Record<string, string>;
 
@@ -82,15 +83,6 @@ const SERIES_METRIC_LABELS: Record<string, string> = {
   daily_token_count: 'Tokens',
   availability_percent: 'Disponibilidade (%)',
   error_counts_4xx_5xx: 'Erros 4xx / 5xx',
-};
-
-const SERIES_COLORS: Record<string, string> = {
-  cpu_percent: '#216b4e',
-  uptime_percent: '#72a897',
-  memory_percent: '#bfd8ca',
-  disk_percent: '#9cc3b3',
-  qps: '#216b4e',
-  avg_response_time_ms: '#72a897',
 };
 
 const ptNumber = (value: number, digits = 0) =>
@@ -359,30 +351,27 @@ export function getMetricReading(
 export function buildOverviewChart(
   section: SectionData,
   overview: OverviewResponse | null,
+  { searching = false, range, bucket }: { searching?: boolean; range?: CalendarRange; bucket?: Bucket } = {},
 ) {
   if (!overview) return null;
-  const series = (SERIES_KEYS[section.id] ?? []).flatMap((key, index) => {
-    const reading = getCategoryReading(overview, section.id, key);
-    if (!reading?.available || (overview.data_source !== 'demo' && reading.source === 'demo')) return [];
-    const points = new Map<number, number>();
-    for (const point of reading.time_series) {
-      const time = Date.parse(point.timestamp);
-      if (Number.isFinite(time)) points.set(time, point.value);
-    }
-    return points.size ? [{
-      name: SERIES_METRIC_LABELS[key] ?? key,
-      source: overview.data_source === 'demo' ? 'demo' : reading.source ?? 'gcp',
-      unit: reading.unit ?? '',
-      color: SERIES_COLORS[key] ?? section.series[index]?.color,
+  const keys = SERIES_KEYS[section.id] ?? [];
+  const series = section.metrics.flatMap(metric => {
+    const key = METRIC_KEYS[section.id]?.[metric.id];
+    if ((!searching && !keys.includes(key)) || (overview.data_source !== 'demo' && metric.source === 'demo')) return [];
+    return getTimedMetricHistory(metric, range, bucket).map(({ name, points }) => ({
+      name: metric.resourceHistoryOnly ? `${metric.label} · ${name}` : SERIES_METRIC_LABELS[key] ?? metric.label,
+      source: metric.source ?? 'gcp',
+      unit: metric.unit ?? '',
       points,
-    }] : [];
+    }));
   });
   if (!series.length) return null;
   const times = [...new Set(series.flatMap(line => [...line.points.keys()]))].sort((a, b) => a - b);
   return {
+    timestamps: times,
     labels: times.map(time => formatTimestampLabel(new Date(time).toISOString())),
-    series: series.map(({ name, color, points, source, unit }) => ({
-      name, color, source, unit, values: times.map(time => points.get(time) ?? null),
+    series: series.map(({ name, points, source, unit }) => ({
+      name, source, unit, values: times.map(time => points.get(time) ?? null),
     })),
   };
 }
@@ -431,9 +420,9 @@ export function applyOverviewToSections(
           ? reading.metadata.provider : undefined,
         reason: reading.reason ?? null,
         timestamps:
-          reading.timestamps && reading.timestamps.length > 0
-            ? reading.timestamps
-            : reading.time_series.map((point) => point.timestamp),
+          reading.time_series.length > 0
+            ? reading.time_series.map((point) => point.timestamp)
+            : reading.timestamps,
         series:
           reading.time_series.length > 0
             ? reading.time_series.map((point) => point.value)
@@ -445,6 +434,8 @@ export function applyOverviewToSections(
                 value: String(resource.value),
                 detail: resource.detail ?? (resource.region ? `${resource.region}` : ''),
                 severity: resource.severity ?? undefined,
+                series: resource.series,
+                timestamps: resource.timestamps,
               }))
             : [],
       } satisfies Metric;
@@ -477,13 +468,21 @@ export function getOverviewApiSuccess(overview: OverviewResponse | null): Metric
 }
 
 /** Reports sample provenance independently of the availability percentage. */
-export function getOverviewTelemetryStatus(overview: OverviewResponse | null): 'gcp' | 'cache' | null {
+export function getOverviewTelemetryStatus(overview: OverviewResponse | null, range?: CalendarRange): 'gcp' | 'cache' | null {
   if (!overview || overview.data_source === 'demo') return null;
+  const start = range ? Date.parse(range.startTime) : 0;
+  const end = range ? Date.parse(range.endTime) : 0;
   let hasCachedSamples = false;
   for (const [section, fields] of Object.entries(METRIC_KEYS)) {
-    for (const key of Object.values(fields)) {
+    const keys = Object.values(fields);
+    if (section === 'sla' && range) keys.push('api_success_percent');
+    for (const key of keys) {
       const reading = getCategoryReading(overview, section, key);
       if (!reading?.available || !reading.time_series.length) continue;
+      if (range && !reading.time_series.some(point => {
+        const timestamp = Date.parse(point.timestamp);
+        return timestamp >= start && timestamp <= end;
+      })) continue;
       if (reading.source === 'gcp') return 'gcp';
       if (reading.source === 'cache') hasCachedSamples = true;
     }

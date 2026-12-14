@@ -35,6 +35,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from routers.accounts import router as accounts_router
+from routers.accounts import session_router
 from routers.exports import router as exports_router
 from routers.gcp import router as gcp_router
 from routers.metrics import router as metrics_router
@@ -304,6 +305,7 @@ async def root() -> Dict[str, Any]:
 # ============================================================================
 
 app.include_router(accounts_router, prefix="/api/v1")
+app.include_router(session_router, prefix="/api/v1")
 
 
 if __name__ == "__main__":

@@ -19,7 +19,6 @@ import { ProjectTelemetry } from '@/features/dashboard/ProjectTelemetry';
 import { MetricSourceOverview } from '@/features/dashboard/MetricSourceOverview';
 import { MetricExplorer } from '@/features/dashboard/MetricExplorer';
 import { useCallback, useMemo, useState } from 'react';
-import { useLocation } from 'wouter';
 import {
   AlertTriangle,
   BrainCircuit,
@@ -36,10 +35,11 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useAuth } from '@/lib/auth';
-import { ApexChart } from '@/features/dashboard/ApexChart';
+import { ApexChart, chartSeriesColor } from '@/features/dashboard/ApexChart';
 import { DrilldownDialog } from '@/features/dashboard/DrilldownDialog';
 import { FiltersBar } from '@/features/dashboard/FiltersBar';
 import { MetricCard } from '@/features/dashboard/MetricCard';
+import { PeriodCalendar } from '@/features/dashboard/PeriodCalendar';
 import { MetricThresholdEditor } from '@/features/dashboard/MetricThresholdEditor';
 import { SectionExport } from '@/features/dashboard/SectionExport';
 import { SourceDot, type DataSource } from '@/features/dashboard/SourceDot';
@@ -68,7 +68,8 @@ import {
   getOverviewAvailabilityChange,
   getOverviewTelemetryStatus,
 } from '@/lib/overview';
-import { fetchQdrantMetrics, type Bucket } from '@/lib/api';
+import { fetchOverview, fetchQdrantMetrics, type Bucket } from '@/lib/api';
+import { calendarRangeLabel, type CalendarRange } from '@/lib/calendarRange';
 
 // ---------------------------------------------------------------------------
 // Data mode — real backend/GCP calls vs. local demo dataset
@@ -105,8 +106,10 @@ const STATUS_STYLES = {
 
 function Dashboard() {
   const { user, offlineDemo, signOut } = useAuth();
-  const [, navigate] = useLocation();
+  const [signOutError, setSignOutError] = useState(false);
   const [period, setPeriod] = useState<Period>('24h');
+  const [range, setRange] = useState<CalendarRange>();
+  const periodLabel = range ? calendarRangeLabel(range) : period;
   const [bucket, setBucket] = useState<Bucket>('auto');
   const [environment, setEnvironment] = useState<Environment>('Produção');
   const [service, setService] = useState(ALL_SERVICES);
@@ -139,12 +142,22 @@ function Dashboard() {
     setSelection(null);
     setActiveSection(area);
   }
+  const overviewBucket = bucket === 'auto' ? undefined : bucket;
   const overviewResult = useOverview(
     backendEnv,
     period,
-    { bucket: bucket === 'auto' ? undefined : bucket, source: realMode ? undefined : 'demo' },
+    { bucket: overviewBucket, source: realMode ? undefined : 'demo', range },
     !offlineDemo && !qdrantArea,
   );
+
+  async function validateRange(selection: CalendarRange, signal: AbortSignal) {
+    const overview = await fetchOverview(backendEnv, period, { bucket: overviewBucket, range: selection }, signal);
+    if (getOverviewTelemetryStatus(overview, selection)) return;
+    if (overview.data_source === 'demo' || countOverviewCollectionFailures(overview)) {
+      return 'Não foi possível confirmar leituras para este intervalo. Tente novamente.';
+    }
+    return 'O resumo deste ambiente não encontrou leituras para essas datas. Escolha outro intervalo.';
+  }
 
   const collectionFailures = countOverviewCollectionFailures(overviewResult.data);
 
@@ -169,7 +182,7 @@ function Dashboard() {
     () =>
       (realMode
         ? realSections.map((section) => getRealScopedSection(section, service, search))
-        : realSections.map((section) => getScopedSection(section, service, scopedResources))
+        : realSections.map((section) => getScopedSection(section, service, scopedResources, search))
       ).filter((section): section is SectionData => section !== null),
     [realMode, realSections, service, search, scopedResources],
   );
@@ -190,7 +203,7 @@ function Dashboard() {
     activeSection === 'sla' || serviceSection[resource.service] === activeSection).length;
 
   const [catalogSampleScope, setCatalogSampleScope] = useState<string>();
-  const monitoringScope = `${backendEnv}:${period}`;
+  const monitoringScope = `${backendEnv}:${period}:${range?.startTime ?? ''}:${range?.endTime ?? ''}`;
   const recordMonitoringSamples = useCallback(() => setCatalogSampleScope(monitoringScope), [monitoringScope]);
   const measuredAvailability = realMode && overviewResult.data?.data_source === 'demo'
     ? null : getOverviewAvailability(overviewResult.data);
@@ -220,28 +233,32 @@ function Dashboard() {
 
   // Section chart series driven directly by real backend readings
   const overviewChart = active && !(realMode && overviewResult.data?.data_source === 'demo')
-    ? buildOverviewChart(active, overviewResult.data) : null;
+    ? buildOverviewChart(active, overviewResult.data, { searching: Boolean(search.trim()), range, bucket }) : null;
+  const demoChartLines = search.trim()
+    ? active?.metrics.filter(metric => metric.available !== false && metric.series.length)
+      .map(metric => ({ name: metric.label, values: metric.series }))
+    : active?.series;
   const currentSeries = realMode
     ? overviewChart?.series ?? []
     : (overviewChart?.series ??
-      (active?.series.map((entry) => {
+      (demoChartLines?.map((entry) => {
         const adjusted = entry.values.map((value) => {
           const envScale = environment === 'Produção' ? 1 : environment === 'Homologação' ? 0.58 : 0.31;
           const resourceScale = Math.max(0.42, Math.min(1.2, scopedResources.length / 5));
           return Number((value * envScale * resourceScale).toFixed(2));
         });
-        const view = generateHourlySeries(period, adjusted);
-        return { name: entry.name, values: view.values, color: entry.color };
+        const view = generateHourlySeries(period, adjusted, range, bucket);
+        return { name: entry.name, values: view.values };
       }) ?? []));
 
   const chartLabels = realMode
     ? (overviewChart?.labels ?? [])
     : (overviewChart?.labels ??
-      (active?.series[0] ? generateHourlySeries(period, active.series[0].values).labels : []));
+      (demoChartLines?.[0] ? generateHourlySeries(period, demoChartLines[0].values, range, bucket).labels : []));
 
   const exportProps = {
-    scope: [environment, period, service, search, bucket].filter(Boolean).join(' · '),
-    period, demo: !realMode, labels: chartLabels, series: currentSeries,
+    scope: [environment, periodLabel, service, search, bucket].filter(Boolean).join(' · '),
+    period, range, bucket, demo: !realMode, labels: chartLabels, series: currentSeries,
     multiplier: environment === 'Produção' ? 1 : environment === 'Homologação' ? 0.64 : 0.37,
   };
 
@@ -265,7 +282,7 @@ function Dashboard() {
     : 'As leituras disponíveis não indicam necessidade de revisão pelos critérios atuais.';
   const assessmentArea = activeSection === 'database' ? 'Cloud SQL'
     : activeSection === 'sla' ? 'Visão geral GCP' : sections.find(section => section.id === activeSection)?.title;
-  const assessmentScope = [environment, qdrantArea ? 'Qdrant · disponibilidade atual' : period,
+  const assessmentScope = [environment, qdrantArea ? 'Qdrant · disponibilidade atual' : periodLabel,
     !qdrantArea && assessmentArea,
     !qdrantArea && service !== ALL_SERVICES && service !== assessmentArea && service,
     !qdrantArea && search.trim() && `Busca por “${search.trim()}”`,
@@ -317,12 +334,13 @@ function Dashboard() {
     .toUpperCase();
 
   function handleSignOut() {
-    signOut();
-    navigate('/login', { replace: true });
+    setSignOutError(false);
+    void signOut().catch(() => setSignOutError(true));
   }
 
   function handleDataModeChange(mode: DataMode) {
     setSelection(null);
+    setRange(undefined);
     setDataMode(mode);
     try {
       window.localStorage.setItem(DATA_MODE_KEY, mode);
@@ -386,7 +404,7 @@ function Dashboard() {
                 <span className={`font-medium ${statusTextColor}`}>{systemStatus}</span>
               </div>}
               <HeaderActions user={user} initials={initials} alerts={qdrantArea ? [] : flaggedMetrics}
-                scope={(qdrantArea ? [environment, 'Qdrant', selectedCollection] : [environment, period, service]).concat(realMode ? 'Real' : 'Demonstração').filter(Boolean).join(' · ')}
+                scope={(qdrantArea ? [environment, 'Qdrant', selectedCollection] : [environment, periodLabel, service]).concat(realMode ? 'Real' : 'Demonstração').filter(Boolean).join(' · ')}
                 onSelect={alert => {
                   changeArea(alert.sectionId);
                   setSelection({ sectionId: alert.sectionId, metricId: alert.id });
@@ -409,16 +427,19 @@ function Dashboard() {
 
         <Tabs id="dashboard-content" tabIndex={-1} value={activeSection} onValueChange={changeArea}
           activationMode="manual" className="mx-auto max-w-[1480px] px-4 pb-10 md:px-8">
+          {signOutError && <p role="alert" className="mt-4 text-sm text-danger">
+            Não foi possível encerrar a sessão. Tente sair novamente.
+          </p>}
           {offlineDemo && (
             <div className="mt-4 flex flex-wrap items-start gap-3 rounded-lg border border-warning/40 bg-amber-50 px-4 py-3 text-amber-950 dark:bg-amber-950 dark:text-amber-100">
               <AlertTriangle aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
               <div className="min-w-0 flex-1" role="status">
                 <p className="font-semibold">Modo demonstração</p>
                 <p className="mt-1 text-sm">
-                  Não foi possível conectar ao backend. O painel exibe dados simulados.
-                  Na versão pública da Vercel, o acesso ao backend é bloqueado de propósito por segurança.
+                  O painel exibe dados simulados. Entre com sua conta para consultar métricas reais.
                 </p>
               </div>
+              <Button variant="outline" onClick={handleSignOut}>Voltar para o login</Button>
             </div>
           )}
           <section className="flex flex-col gap-3 pb-5 pt-7 sm:flex-row sm:items-end sm:justify-between md:pt-9">
@@ -427,7 +448,7 @@ function Dashboard() {
                 Painel de infraestrutura
               </h1>
               <p className="mt-1 text-sm text-muted-foreground" data-testid="text-overview-environment">
-                {environment}{!qdrantArea && <> · {period}</>}
+                {environment}{!qdrantArea && <> · {periodLabel}</>}
               </p>
             </div>
             <div className="sm:text-right">
@@ -463,13 +484,17 @@ function Dashboard() {
           <div className="mb-4 rounded-b-lg border border-border bg-card">
             <FiltersBar
               period={period}
-              setPeriod={value => { setSelection(null); setPeriod(value); }}
+              setPeriod={value => { setSelection(null); setRange(undefined); setPeriod(value); }}
+              customPeriodActive={Boolean(range)}
+              customPeriod={<PeriodCalendar key={`${backendEnv}:${realMode}:${bucket}`}
+                range={range} validate={realMode ? validateRange : undefined}
+                onApply={value => { setSelection(null); setRange(value); }} />}
               bucket={bucket}
               setBucket={value => { setSelection(null); setBucket(value); }}
               environment={environment}
               realMode={realMode}
               area={activeSection}
-              setEnvironment={value => { setSelection(null); setEnvironment(value); setCollection(''); }}
+              setEnvironment={value => { setSelection(null); setRange(undefined); setEnvironment(value); setCollection(''); }}
               collectionScope={qdrantArea && names.length > 0 && (
                 <label className="flex min-w-0 items-center gap-2 text-xs font-medium">Coleção
                   <select className="h-9 w-44 max-w-full truncate rounded-md border border-input bg-card px-2.5 focus-visible:outline-2 focus-visible:outline-ring" value={selectedCollection}
@@ -487,7 +512,7 @@ function Dashboard() {
 
           {realMode && !qdrantArea && (
             <div id="overview-collection" tabIndex={-1} className="mb-4 space-y-2 rounded-lg border bg-card px-4 py-3">
-              <p className="text-xs font-semibold">Resumo GCP · Período de referência {period}</p>
+              <p className="text-xs font-semibold">Resumo GCP · Período de referência {periodLabel}</p>
               <CollectionStatus {...overviewResult} hasData={Boolean(overviewResult.data)}
                 observedAt={overviewResult.data?.generated_at} timeLabel="Resumo gerado em" />
               {collectionFailures > 0 && (
@@ -611,6 +636,9 @@ function Dashboard() {
                           key={item.id}
                           metric={item}
                           period={period}
+                          range={range}
+                          bucket={bucket}
+                          periodLabel={periodLabel}
                           multiplier={environment === 'Produção' ? 1 : environment === 'Homologação' ? 0.64 : 0.37}
                           onSelect={metric => setSelection({ sectionId: section.id, metricId: metric.id })}
                           dataSource={sourceForMetric(item)}
@@ -637,17 +665,17 @@ function Dashboard() {
                             {currentSeries.length > 0 && (
                               <p className="mt-1 text-xs text-muted-foreground">
                                 {realMode && overviewChart
-                                  ? `${overviewChart.labels.length} pontos · ${period}`
-                                  : `Dados de demonstração · ${period}`}
+                                  ? `${periodLabel} · UTC`
+                                  : `Dados de demonstração · ${periodLabel}`}
                               </p>
                             )}
                           </div>
-                          <div className="flex flex-wrap justify-end gap-x-3 gap-y-1">
-                            {currentSeries.map((line) => (
-                              <span key={line.name} className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                          <div className="flex min-w-0 flex-wrap justify-end gap-x-3 gap-y-1">
+                            {currentSeries.map((line, index) => (
+                              <span key={`${index}-${line.name}`} className="inline-flex min-w-0 items-center gap-1.5 break-all text-xs text-muted-foreground">
                                 <i
                                   className="h-1.5 w-1.5 rounded-full"
-                                  style={{ backgroundColor: line.color ?? '#216b4e' }}
+                                  style={{ backgroundColor: chartSeriesColor(index) }}
                                 />
                                 {line.name}
                               </span>
@@ -657,8 +685,9 @@ function Dashboard() {
                         <div className="w-full min-w-0 max-w-full overflow-hidden">
                           {active?.id === section.id && currentSeries.length > 0 && (
                             <ApexChart
-                              key={`${section.id}-${period}-${bucket}-${realMode ? 'real' : 'mock'}`}
+                              key={`${section.id}-${monitoringScope}-${bucket}-${realMode ? 'real' : 'mock'}`}
                               labels={chartLabels}
+                              timestamps={overviewChart?.timestamps}
                               series={currentSeries}
                               type={section.id === 'storage' ? 'bar' : 'area'}
                               stacked={section.id === 'storage'}
@@ -668,7 +697,7 @@ function Dashboard() {
                             <p className="rounded-md bg-muted px-4 py-3 text-sm text-muted-foreground">
                               {overviewResult.loading ? 'Consultando séries…'
                                 : overviewResult.error ? 'Não foi possível carregar as séries.'
-                                : 'Nenhuma série disponível para este período.'}
+                                : 'Nenhuma série disponível para estes filtros.'}
                             </p>
                           )}
                         </div>
@@ -698,7 +727,7 @@ function Dashboard() {
                 </TabsContent>
               )}
               {realMode && !qdrantArea && (
-                <ReadingsTable environment={environment} period={period} readings={readings}
+                <ReadingsTable environment={environment} period={periodLabel} readings={readings}
                   metricCount={scopedMetrics.length} overviewResult={overviewResult} />
               )}
             </div>
@@ -721,9 +750,11 @@ function Dashboard() {
             {realMode && !qdrantArea && (
               <section aria-labelledby="diagnostics-heading" className="pt-4">
                 <h2 id="diagnostics-heading" className="px-4 text-base font-semibold md:px-7">Fontes e diagnóstico</h2>
-                <ProjectTelemetry key={backendEnv} env={backendEnv} period={period} onSamples={recordMonitoringSamples} />
+                <ProjectTelemetry key={backendEnv} env={backendEnv} period={period} range={range} periodLabel={periodLabel}
+                  onSamples={recordMonitoringSamples} />
                 {activeSection === 'sla' && <MetricSourceOverview />}
-                <MetricExplorer env={backendEnv} period={period} onSamples={recordMonitoringSamples} />
+                <MetricExplorer env={backendEnv} period={period} range={range} periodLabel={periodLabel}
+                  onSamples={recordMonitoringSamples} />
               </section>
             )}
             {!qdrantArea && <div className="flex flex-col gap-2 border-t border-border bg-background px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between md:px-7">
@@ -744,7 +775,7 @@ function Dashboard() {
                 <span>{resourceCount} recursos no escopo</span>
                 <span className="h-1 w-1 rounded-full bg-border" />
                 <span className="font-mono">
-                  Janela {period} {bucket !== 'auto' ? `· bucket ${bucket}` : ''}
+                  Janela {periodLabel} {bucket !== 'auto' ? `· bucket ${bucket}` : ''}
                 </span>
               </div>
             </div>}
@@ -761,6 +792,11 @@ function Dashboard() {
           category={selectedCategory}
           environment={environment}
           period={period}
+          periodLabel={periodLabel}
+          customPeriod={Boolean(range)}
+          range={range}
+          bucket={bucket}
+          multiplier={exportProps.multiplier}
           realMode={realMode}
           onClose={() => setSelection(null)}
         />

@@ -282,11 +282,14 @@ class MetricsStore:
         env: Environment = Environment.PROD,
         period: TimePeriod = TimePeriod.TWENTY_FOUR_HOURS,
         resource_id: Optional[str] = "orders-primary",
+        *,
+        start_time: Optional[datetime] = None,
+        end_time: Optional[datetime] = None,
     ) -> DatabaseMetrics:
         """Generate Database category metrics."""
-        qps_series = self.generate_timeseries(2418.0, period, seed_str="db-qps")
-        active_conn_series = self.generate_timeseries(684.0, period, seed_str="db-conn")
-        cpu_io_series = self.generate_timeseries(71.0, period, seed_str="db-cpu-io")
+        qps_series = self.generate_timeseries(2418.0, period, start_time, end_time, seed_str="db-qps")
+        active_conn_series = self.generate_timeseries(684.0, period, start_time, end_time, seed_str="db-conn")
+        cpu_io_series = self.generate_timeseries(71.0, period, start_time, end_time, seed_str="db-cpu-io")
 
         # Evaluate against active thresholds
         cpu_thresh = self.get_threshold("database.cpu_io_percent")
@@ -350,10 +353,13 @@ class MetricsStore:
         env: Environment = Environment.PROD,
         period: TimePeriod = TimePeriod.TWENTY_FOUR_HOURS,
         resource_id: Optional[str] = "api-workers",
+        *,
+        start_time: Optional[datetime] = None,
+        end_time: Optional[datetime] = None,
     ) -> CloudMetrics:
         """Generate Cloud & Compute fleet utilization and FinOps cost metrics."""
-        cpu_series = self.generate_timeseries(68.4, period, seed_str="cloud-cpu")
-        cost_series = self.generate_timeseries(18426.0, period, seed_str="cloud-cost")
+        cpu_series = self.generate_timeseries(68.4, period, start_time, end_time, seed_str="cloud-cpu")
+        cost_series = self.generate_timeseries(18426.0, period, start_time, end_time, seed_str="cloud-cost")
 
         cpu_thresh = self.get_threshold("cloud.cpu_percent")
         cpu_status = cpu_thresh.evaluate(68.4) if cpu_thresh else MetricStatus.WARNING
@@ -400,12 +406,15 @@ class MetricsStore:
         env: Environment = Environment.PROD,
         period: TimePeriod = TimePeriod.TWENTY_FOUR_HOURS,
         resource_id: Optional[str] = "media-archive",
+        *,
+        start_time: Optional[datetime] = None,
+        end_time: Optional[datetime] = None,
     ) -> StorageMetrics:
         """Generate Cloud Storage and Persistent Disk telemetry."""
         vol_thresh = self.get_threshold("storage.bucket_volume_usage_percent")
         vol_status = vol_thresh.evaluate(74.2) if vol_thresh else MetricStatus.CRITICAL
 
-        usage_series = self.generate_timeseries(428.6, period, seed_str="storage-usage")
+        usage_series = self.generate_timeseries(428.6, period, start_time, end_time, seed_str="storage-usage")
 
         return StorageMetrics(
             resource_id=resource_id or "media-archive",
@@ -448,12 +457,15 @@ class MetricsStore:
         env: Environment = Environment.PROD,
         period: TimePeriod = TimePeriod.TWENTY_FOUR_HOURS,
         resource_id: Optional[str] = "analytics-warehouse",
+        *,
+        start_time: Optional[datetime] = None,
+        end_time: Optional[datetime] = None,
     ) -> ProcessingMetrics:
         """Generate batch processing, BigQuery & Cloud Run workload metrics."""
         fail_thresh = self.get_threshold("processing.failure_counts")
         fail_status = fail_thresh.evaluate(23.0) if fail_thresh else MetricStatus.CRITICAL
 
-        queue_series = self.generate_timeseries(1284.0, period, seed_str="proc-queue")
+        queue_series = self.generate_timeseries(1284.0, period, start_time, end_time, seed_str="proc-queue")
 
         return ProcessingMetrics(
             resource_id=resource_id or "analytics-warehouse",
@@ -490,12 +502,15 @@ class MetricsStore:
         env: Environment = Environment.PROD,
         period: TimePeriod = TimePeriod.TWENTY_FOUR_HOURS,
         resource_id: Optional[str] = "model-inference",
+        *,
+        start_time: Optional[datetime] = None,
+        end_time: Optional[datetime] = None,
     ) -> TokenUsageMetrics:
         """Generate Vertex AI LLM inference token and model spend metrics."""
         err_thresh = self.get_threshold("tokens.error_rate_percent")
         err_status = err_thresh.evaluate(0.84) if err_thresh else MetricStatus.WARNING
 
-        token_series = self.generate_timeseries(8420000.0, period, seed_str="token-daily")
+        token_series = self.generate_timeseries(8420000.0, period, start_time, end_time, seed_str="token-daily")
 
         return TokenUsageMetrics(
             resource_id=resource_id or "model-inference",
@@ -538,12 +553,15 @@ class MetricsStore:
         env: Environment = Environment.PROD,
         period: TimePeriod = TimePeriod.TWENTY_FOUR_HOURS,
         resource_id: Optional[str] = None,
+        *,
+        start_time: Optional[datetime] = None,
+        end_time: Optional[datetime] = None,
     ) -> SlaMetrics:
         """Generate platform SLA, uptime availability and error metrics."""
         sla_thresh = self.get_threshold("sla.availability_percent")
         sla_status = sla_thresh.evaluate(99.96) if sla_thresh else MetricStatus.HEALTHY
 
-        avail_series = self.generate_timeseries(99.96, period, seed_str="sla-avail")
+        avail_series = self.generate_timeseries(99.96, period, start_time, end_time, seed_str="sla-avail")
 
         return SlaMetrics(
             resource_id=resource_id,
@@ -607,13 +625,14 @@ class MetricsStore:
         env = filter_params.environment
         period = filter_params.time_period
         res_id = filter_params.resource_id
+        window = {"start_time": filter_params.start_time, "end_time": filter_params.end_time}
 
-        database = self.get_database_metrics(env=env, period=period, resource_id=res_id)
-        cloud = self.get_cloud_metrics(env=env, period=period, resource_id=res_id)
-        storage = self.get_storage_metrics(env=env, period=period, resource_id=res_id)
-        processing = self.get_processing_metrics(env=env, period=period, resource_id=res_id)
-        tokens = self.get_token_metrics(env=env, period=period, resource_id=res_id)
-        sla = self.get_sla_metrics(env=env, period=period, resource_id=res_id)
+        database = self.get_database_metrics(env=env, period=period, resource_id=res_id, **window)
+        cloud = self.get_cloud_metrics(env=env, period=period, resource_id=res_id, **window)
+        storage = self.get_storage_metrics(env=env, period=period, resource_id=res_id, **window)
+        processing = self.get_processing_metrics(env=env, period=period, resource_id=res_id, **window)
+        tokens = self.get_token_metrics(env=env, period=period, resource_id=res_id, **window)
+        sla = self.get_sla_metrics(env=env, period=period, resource_id=res_id, **window)
 
         active_alerts = self.get_active_alerts(resource_id=res_id)
 

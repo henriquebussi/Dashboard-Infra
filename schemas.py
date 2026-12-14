@@ -296,6 +296,10 @@ class ResourceBreakdownItem(BaseModel):
         default_factory=list,
         description="Chronological time-series values specifically for this resource",
     )
+    timestamps: List[datetime] = Field(
+        default_factory=list,
+        description="Observation timestamps corresponding to the resource time-series values",
+    )
 
 
 class MetricReading(BaseModel):

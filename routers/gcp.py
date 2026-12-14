@@ -432,6 +432,7 @@ async def catalog_series(
     env: Environment = Environment.PROD,
     period: TimePeriod = TimePeriod.TWENTY_FOUR_HOURS,
     end: Optional[datetime] = None,
+    start_time: Optional[datetime] = None,
     page_token: str = Query(default="", max_length=8192),
     user: UserRBACContext = Depends(get_current_user),
 ):
@@ -439,6 +440,11 @@ async def catalog_series(
         raise HTTPException(422, "A próxima página requer o instante final da consulta original.")
     if end is not None and end.tzinfo is None:
         raise HTTPException(422, "Informe o fuso horário do instante final.")
+    if period == TimePeriod.CUSTOM:
+        if start_time is None or start_time.tzinfo is None or end is None or start_time >= end:
+            raise HTTPException(422, "Informe início e fim com fuso horário e em ordem crescente.")
+    else:
+        start_time = None
     return await _monitoring_read(_get_gcp_service(request).catalog_series(
-        env, metric_type, period, end or datetime.now(timezone.utc), page_token,
+        env, metric_type, period, end or datetime.now(timezone.utc), page_token, start_time,
     ))

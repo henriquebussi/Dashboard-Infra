@@ -3,22 +3,20 @@
  *
  * Thin fetch wrapper that:
  *  - Reads VITE_API_BASE_URL from env (empty = same-origin, Vite proxies /api in dev)
- *  - Sends the authenticated access token
+ *  - Sends the browser session cookie
  *  - Maps all HTTP 4xx/5xx responses to typed ApiError exceptions
  *  - Provides typed helpers for every backend endpoint
  */
+
+import type { CalendarRange } from './calendarRange';
 
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '';
-export const TOKEN_KEY = 'sb100.access';
-export async function verifyAccess(authorization: string, signal = AbortSignal.timeout(5000)) {
-  const session = await apiFetch<{email: string}>('/session', { signal, headers: {Authorization: authorization} });
-  if (typeof session?.email !== 'string') throw new SyntaxError('Resposta inválida da API de sessão');
-  return session;
-}
+export const SESSION_EXPIRED_EVENT = 'sb100:session-expired';
+let sessionRevision = 0;
 
 // ---------------------------------------------------------------------------
 // Error type
@@ -34,29 +32,27 @@ export class ApiError extends Error {
   }
 }
 
-export function isSessionApiUnavailable(error: unknown) {
-  if (error instanceof ApiError) return error.status === 404 || error.status === 405 || error.status >= 500;
-  return error instanceof TypeError || error instanceof SyntaxError ||
-    (error instanceof DOMException && error.name === 'TimeoutError');
-}
-
 // ---------------------------------------------------------------------------
 // Core fetch wrapper
 // ---------------------------------------------------------------------------
 
 async function apiResponse(path: string, init: RequestInit = {}) {
   const url = `${BASE_URL}/api/v1${path}`;
-  const access = sessionStorage.getItem(TOKEN_KEY) ?? '';
+  const revision = sessionRevision;
   const res = await fetch(url, {
     ...init,
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: access.startsWith('Basic ') ? access : 'Bearer ' + access,
+      ...(init.method && init.method !== 'GET' ? { 'X-Dashboard-Session': '1' } : {}),
       ...(init.headers ?? {}),
     },
   });
 
   if (!res.ok) {
+    if (res.status === 401 && path !== '/session' && revision === sessionRevision && !init.signal?.aborted) {
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    }
     let detail = res.statusText;
     try {
       const body = (await res.json()) as { detail?: string };
@@ -92,6 +88,15 @@ export async function downloadSnapshot(format: string, snapshot: {
 
 export type Environment = 'PROD' | 'STAGING' | 'DEV';
 export type Period = '1h' | '24h' | '7d' | '30d';
+export type { CalendarRange } from './calendarRange';
+
+export type OverviewOptions = {
+  service?: string;
+  resourceId?: string;
+  bucket?: string;
+  source?: string;
+  range?: CalendarRange;
+};
 export type Bucket = 'auto' | '1m' | '5m' | '15m' | '1h' | '6h';
 export type MetricCategory = 'cloud' | 'database' | 'storage' | 'processing' | 'tokens' | 'sla';
 
@@ -126,6 +131,7 @@ export interface MetricReadingDto {
     severity?: 'warning' | 'critical' | null;
     labels?: Record<string, string>;
     series?: number[];
+    timestamps?: string[];
   }>;
   metadata: Record<string, unknown>;
 }
@@ -308,10 +314,14 @@ export interface PrewarmResponse {
 export function fetchOverview(
   env: Environment,
   period: Period,
-  options: { service?: string; resourceId?: string; bucket?: string; source?: string } = {},
+  options: OverviewOptions = {},
   signal?: AbortSignal,
 ): Promise<OverviewResponse> {
-  const params = new URLSearchParams({ env, period });
+  const params = new URLSearchParams({ env, period: options.range ? 'custom' : period });
+  if (options.range) {
+    params.set('start_time', options.range.startTime);
+    params.set('end_time', options.range.endTime);
+  }
   if (options.service) params.set('service', options.service);
   if (options.resourceId) params.set('resource', options.resourceId);
   if (options.bucket) params.set('bucket', options.bucket);
@@ -457,8 +467,13 @@ export function getMetricCatalog(env: Environment, activeOnly: boolean, signal: 
 }
 
 export function getCatalogSeries(env: Environment, period: Period, type: string,
-                                 cursor: { end: string; token: string } | null, signal: AbortSignal) {
-  const params = new URLSearchParams({ env, period, metric_type: type });
+                                 cursor: { end: string; token: string } | null, signal: AbortSignal,
+                                 range?: CalendarRange) {
+  const params = new URLSearchParams({ env, period: range ? 'custom' : period, metric_type: type });
+  if (range) {
+    params.set('start_time', range.startTime);
+    params.set('end', range.endTime);
+  }
   if (cursor) {
     params.set('end', cursor.end);
     params.set('page_token', cursor.token);
@@ -492,8 +507,30 @@ export function fetchQdrantCollectionMetrics(env: Environment, name: string, sig
   return apiFetch<QdrantCollectionMetrics>(`/qdrant/metrics/collection?${params}`, { signal });
 }
 
-export function getSession() {
-  return apiFetch<{role: 'INFRA_ADMIN' | 'VIEW_ONLY'}>('/session');
+type Session = { email: string; role: 'INFRA_ADMIN' | 'VIEW_ONLY' };
+
+async function fetchSession(init: RequestInit) {
+  const session = await apiFetch<Session>('/session', init);
+  if (typeof session?.email !== 'string' || !['INFRA_ADMIN', 'VIEW_ONLY'].includes(session.role)) {
+    throw new SyntaxError('Resposta inválida da API de sessão');
+  }
+  return session;
+}
+
+export function getSession(signal = AbortSignal.timeout(5000)) {
+  return fetchSession({ signal });
+}
+
+export async function loginSession(email: string, password: string) {
+  const session = await fetchSession({ method: 'POST', body: JSON.stringify({ email, password }),
+    signal: AbortSignal.timeout(10000) });
+  sessionRevision++;
+  return session;
+}
+
+export async function logoutSession() {
+  await apiResponse('/session', { method: 'DELETE', signal: AbortSignal.timeout(5000) });
+  sessionRevision++;
 }
 
 export type MetricThreshold = {

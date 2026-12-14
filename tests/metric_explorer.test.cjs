@@ -141,8 +141,8 @@ test('next sample page retains original end and forwards server token', async ()
 
 test('closing explorer aborts in-flight sample and ignores late response', async () => {
   let resolve, signal;
-  const h = harness('Series', { getCatalogSeries: (...args) => {
-    signal = args.at(-1); return new Promise(r => { resolve = r; });
+  const h = harness('Series', { getCatalogSeries: (_env, _period, _type, _cursor, requestSignal) => {
+    signal = requestSignal; return new Promise(r => { resolve = r; });
   }});
   h.unmount(); assert.equal(signal.aborted, true);
   resolve(page(series([{ bool_value: false }]))); await h.flush();

@@ -3,12 +3,16 @@ import { useEffect, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { ApexChart } from './ApexChart';
 import { PerformanceReports } from './PerformanceReports';
-import { downloadSnapshot, type ReportScheduleInput } from '@/lib/api';
-import { generateHourlySeries, type Metric, type Period, type SectionData } from './mock-data';
+import { downloadSnapshot, type Bucket, type ReportScheduleInput } from '@/lib/api';
+import type { Metric, Period, SectionData } from './mock-data';
+import { getMetricHistory } from './metricHistory';
+import type { CalendarRange } from '@/lib/calendarRange';
 
 type Props = {
   section: SectionData; metric?: Metric; scope: string; period: Period; demo: boolean; multiplier: number;
   reportEnvironment?: ReportScheduleInput['environment'];
+  range?: CalendarRange;
+  bucket?: Bucket;
   labels: string[]; series: {name: string; source?: string; unit?: string; values: (number | null)[]}[];
 };
 
@@ -21,7 +25,7 @@ type Preview = {
   csv: string;
 };
 
-export function SectionExport({ section, metric, scope, period, demo, multiplier, labels, series, reportEnvironment }: Props) {
+export function SectionExport({ section, metric, scope, period, range, bucket, demo, multiplier, labels, series, reportEnvironment }: Props) {
   const disclosure = useRef<HTMLDetailsElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -44,14 +48,18 @@ export function SectionExport({ section, metric, scope, period, demo, multiplier
     setError('');
     try {
       const metrics = metric ? [metric] : section.metrics;
-      const statistics: Snapshot['statistics'] = metrics.map(m => {
-        const live = m.isLive;
-        const chart = m.available === false || !m.series.length ? {labels: [], values: []}
-          : live ? {labels: m.timestamps ?? [], values: m.series}
-          : generateHourlySeries(period, m.series.map(v => v * multiplier));
-        return { name: m.label, value: m.available === false ? 'Indisponível' : m.value,
+      const statistics: Snapshot['statistics'] = metrics.flatMap(m => {
+        const chart = getMetricHistory(m, period, multiplier, range, bucket);
+        const result: Snapshot['statistics'][number] = { name: m.label, value: m.available === false ? 'Indisponível' : m.value,
           unit: m.unit ?? '', source: demo ? 'demo' : m.source ?? 'unavailable',
-          points: chart.values.map((value, i) => ({value, label: chart.labels[i] ?? String(i + 1)})) };
+          points: [] };
+        if (!chart) return [result];
+        return chart.series.map(line => ({
+          ...result,
+          name: m.resourceHistoryOnly ? `${m.label} · ${line.name}` : result.name,
+          value: m.resourceHistoryOnly ? '' : result.value,
+          points: line.values.flatMap((value, i) => value === null ? [] : [{ value, label: chart.labels[i] }]),
+        }));
       });
       if (!metric) {
         for (const line of series) {
@@ -64,7 +72,8 @@ export function SectionExport({ section, metric, scope, period, demo, multiplier
       const file = await downloadSnapshot(format, snapshot);
       const csv = format === 'csv' ? await file.text() : '';
       setSheet(0);
-      setPreview({format, filename: `${title}-${period}.${format}`, snapshot, file, csv});
+      const windowName = range ? `${range.from}_${range.to}` : period;
+      setPreview({format, filename: `${title}-${windowName}.${format}`, snapshot, file, csv});
     } catch {
       setError('Falha ao gerar a prévia. Tente novamente.');
     } finally {
@@ -130,7 +139,7 @@ export function SectionExport({ section, metric, scope, period, demo, multiplier
           {statistic.points.length > 0 ? <>
             <div className="rounded-lg border border-border bg-card p-3">
               <ApexChart labels={statistic.points.map(point => point.label)}
-              series={[{name: statistic.name, values: statistic.points.map(point => point.value), color: '#286b4c'}]} />
+              series={[{name: statistic.name, values: statistic.points.map(point => point.value)}]} />
             </div>
             <div className="max-h-48 overflow-auto rounded-lg border border-border bg-card" tabIndex={0}>
               <table className="w-full text-left text-sm">

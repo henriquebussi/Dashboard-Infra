@@ -26,14 +26,21 @@ export function getScopedResources(environment: Environment, service: string, se
   );
 }
 
-export function getScopedSection(section: SectionData, service: string, scoped: (typeof resources)[number][]) {
+export function getScopedSection(section: SectionData, service: string, scoped: (typeof resources)[number][], search = '') {
   if (service !== ALL_SERVICES && serviceSection[service] !== section.id) return null;
-  if (scoped.length === 0) return null;
-  const scopeNames = new Set<string>(scoped.map((resource) => resource.name));
-  const metrics = section.metrics.map((item) => {
+  const term = searchText(search);
+  const matchedResources = term && section.id !== 'sla'
+    ? scoped.filter(resource => serviceSection[resource.service] === section.id)
+    : scoped;
+  const candidates = term && !matchedResources.length
+    ? section.metrics.filter(metric => searchText(`${metric.label} ${metric.description}`).includes(term))
+    : section.metrics;
+  if (!matchedResources.length && (!term || !candidates.length)) return null;
+  const scopeNames = new Set<string>(matchedResources.map((resource) => resource.name));
+  const metrics = candidates.map((item) => {
     const matches = item.resources.filter((resource) => scopeNames.has(resource.name));
     const relevant =
-      matches.length > 0 ? matches : item.resources.slice(0, Math.min(scoped.length, item.resources.length));
+      matches.length > 0 ? matches : item.resources.slice(0, Math.min(matchedResources.length, item.resources.length));
     if (item.isLive) {
       return { ...item, resources: relevant };
     }
@@ -86,9 +93,10 @@ export function getRealScopedSection(section: SectionData, service: string, sear
   const term = searchText(search);
   if (!term) return section;
 
-  const metrics = section.metrics.filter((metric) =>
-    searchText(`${metric.label} ${metric.description} ${metric.resources.map(resource => resource.name).join(' ')}`)
-      .includes(term),
-  );
+  const metrics = section.metrics.flatMap(metric => {
+    if (searchText(`${metric.label} ${metric.description}`).includes(term)) return [metric];
+    const resources = metric.resources.filter(resource => searchText(`${resource.name} ${resource.detail}`).includes(term));
+    return resources.length ? [{ ...metric, resources, resourceHistoryOnly: true }] : [];
+  });
   return metrics.length > 0 ? { ...section, metrics } : null;
 }

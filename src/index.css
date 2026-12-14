@@ -292,6 +292,39 @@
   }
 }
 
+/* Match ApexCharts overlays to the surface that contains the plot. */
+.dashboard-chart .apexcharts-canvas .apexcharts-tooltip {
+  --apx-tt-bg: hsl(var(--popover));
+  --apx-tt-border: hsl(var(--border));
+  --apx-tt-color: hsl(var(--popover-foreground));
+  --apx-tt-color-muted: hsl(var(--muted-foreground));
+  --apx-tt-shadow: 0 4px 12px hsl(var(--foreground) / 0.12);
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-chart .apexcharts-canvas .apexcharts-toolbar {
+  gap: 2px;
+  background: hsl(var(--card));
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  backdrop-filter: none;
+}
+
+.dashboard-chart .apexcharts-canvas .apexcharts-toolbar > button {
+  color: hsl(var(--muted-foreground));
+}
+
+.dashboard-chart .apexcharts-canvas .apexcharts-toolbar > button:hover,
+.dashboard-chart .apexcharts-canvas .apexcharts-toolbar > button.apexcharts-selected {
+  color: hsl(var(--primary));
+  background: hsl(var(--muted));
+}
+
+.dashboard-chart .apexcharts-canvas .apexcharts-toolbar > button:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 1px;
+}
+
 /**
  * Using the elevate system.
  * Automatic contrast adjustment.

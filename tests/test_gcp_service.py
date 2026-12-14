@@ -119,6 +119,14 @@ def test_catalog_and_raw_samples_via_dashboard_api(monkeypatch):
     second = api.list_time_series.call_args.kwargs["request"]
     assert second["page_token"] == "more"
     assert second["interval"] == first["interval"]
+    custom = {"env": "DEV", "metric_type": metric, "period": "custom",
+              "start_time": "2026-11-10T03:00:00Z", "end": "2026-11-11T02:59:59.999Z"}
+    assert client.get(url, params={"metric_type": metric, "period": "custom"}).status_code == 422
+    assert client.get(url, params=custom).status_code == 200
+    custom_interval = api.list_time_series.call_args.kwargs["request"]["interval"]
+    assert custom_interval.end_time - custom_interval.start_time == timedelta(days=1, milliseconds=-1)
+    assert client.get(url, params={**custom, "page_token": "more"}).status_code == 200
+    assert api.list_time_series.call_args.kwargs["request"]["interval"] == custom_interval
     api.list_time_series.side_effect = PermissionDenied("excluded")
     assert client.get(url, params=params).status_code == 403
 

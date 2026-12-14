@@ -17,13 +17,19 @@ from schemas import (
     UserRole,
 )
 
-from services.accounts import authenticate_account
+from services.accounts import authenticate_account, session_account
 
 logger = logging.getLogger("gcp_observatory.security")
 
 # Security Schemes for OpenAPI documentation
 basic_scheme = HTTPBasic(auto_error=False)
 bearer_scheme = HTTPBearer(auto_error=False)
+SESSION_COOKIE = "__Host-sb100-session"
+
+
+def require_session_request(request: Request) -> None:
+    if request.headers.get("X-Dashboard-Session") != "1":
+        raise HTTPException(403, "Requisição de sessão inválida")
 
 
 # ----------------------------------------------------------------------------
@@ -54,6 +60,14 @@ async def get_current_user(
         role = await run_in_threadpool(authenticate_account, email, basic.password)
         if role is None:
             raise HTTPException(401, "E-mail ou senha inválidos")
+        user_id = email
+    elif not request.headers.get("Authorization") and (token := request.cookies.get(SESSION_COOKIE)):
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            require_session_request(request)
+        account = await run_in_threadpool(session_account, token)
+        if account is None:
+            raise HTTPException(401, "Credencial inválida ou expirada")
+        email, role = account
         user_id = email
     else:
         for role in UserRole:

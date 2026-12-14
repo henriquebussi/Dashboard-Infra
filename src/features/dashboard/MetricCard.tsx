@@ -3,40 +3,35 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ApexChart } from './ApexChart';
-import { generateHourlySeries, type Metric, type Period } from './mock-data';
+import type { Metric, Period } from './mock-data';
+import { getMetricHistory } from './metricHistory';
+import type { CalendarRange } from '@/lib/calendarRange';
+import type { Bucket } from '@/lib/api';
 import { SourceBadge, type DataSource } from './SourceDot';
 import { formatSampleTime } from './metricPresentation';
 
 type Props = {
   metric: Metric;
   period: Period;
+  range?: CalendarRange;
+  bucket?: Bucket;
+  periodLabel?: string;
   multiplier: number;
   onSelect: (metric: Metric) => void;
   dataSource?: DataSource;
   refreshFailed?: boolean;
 };
 
-export function MetricCard({ metric, period, multiplier, onSelect, dataSource, refreshFailed }: Props) {
+export function MetricCard({ metric, period, range, bucket, periodLabel = period, multiplier, onSelect, dataSource, refreshFailed }: Props) {
   const isAvailable = metric.available !== false;
   const resolvedSource: DataSource = metric.source ?? dataSource ?? (metric.isLive ? 'gcp' : 'mock');
 
-  const latest = (metric.timestamps ?? []).reduce((previous, timestamp) => {
+  const chart = getMetricHistory(metric, period, multiplier, range, bucket);
+  const latest = (metric.resourceHistoryOnly ? chart?.labels ?? [] : metric.timestamps ?? []).reduce((previous, timestamp) => {
     const time = Date.parse(timestamp);
     return Number.isFinite(time) ? Math.max(previous, time) : previous;
   }, -Infinity);
   const lastSample = Number.isFinite(latest) ? new Date(latest).toISOString() : null;
-  const hasHistory = isAvailable && metric.series.length > 0;
-  const chart = !hasHistory ? null : metric.isLive
-    ? {
-        values: metric.series,
-        labels: metric.timestamps?.length === metric.series.length
-          ? metric.timestamps.map(timestamp => {
-              const date = new Date(timestamp);
-              return Number.isNaN(date.getTime()) ? timestamp : date.toISOString().slice(11, 16);
-            })
-          : metric.series.map((_, index) => String(index + 1)),
-      }
-    : generateHourlySeries(period, metric.series.map(value => value * multiplier));
 
   const TrendIcon = metric.trend === 'up' ? ArrowUpRight : metric.trend === 'down' ? ArrowDownRight : Minus;
   const severityLabel = metric.severity === 'critical' ? 'crítico' : 'atenção';
@@ -115,15 +110,13 @@ export function MetricCard({ metric, period, multiplier, onSelect, dataSource, r
               <ArrowRight aria-hidden="true" className="mb-1 h-4 w-4 shrink-0 text-muted-foreground" />
             </div>
           </div>
-          {chart ? <ApexChart
-            labels={chart.labels}
-            series={[{ name: metric.label, values: chart.values }]}
-            compact
-          /> : isAvailable && <p className="px-4 pb-3 text-xs text-muted-foreground">Sem histórico disponível.</p>}
+          {chart ? <ApexChart {...chart} compact />
+            : isAvailable && <p className="px-4 pb-3 text-xs text-muted-foreground">Sem histórico disponível neste filtro.</p>}
         </button>
         <div className="space-y-1 border-t border-border px-4 py-2.5 text-xs leading-relaxed text-muted-foreground">
           <p>
-            Período {period}
+            Período {periodLabel}
+            {metric.resourceHistoryOnly && ' · Valor agregado, gráfico por recurso'}
             {isAvailable && lastSample && <> · Última amostra{' '}
               <time dateTime={lastSample}>{formatSampleTime(lastSample)}</time> UTC
             </>}

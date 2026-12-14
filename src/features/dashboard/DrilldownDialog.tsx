@@ -16,8 +16,12 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CollectionStatus } from './CollectionStatus';
+import { ApexChart } from './ApexChart';
+import { getMetricHistory } from './metricHistory';
 import { SourceBadge } from './SourceDot';
 import type { Environment, Metric, Period } from './mock-data';
+import type { CalendarRange } from '@/lib/calendarRange';
+import type { Bucket } from '@/lib/api';
 import {
   envToBackend,
   useGcpErrors,
@@ -31,6 +35,11 @@ type Props = {
   category?: string;
   environment?: Environment;
   period?: Period;
+  periodLabel?: string;
+  customPeriod?: boolean;
+  range?: CalendarRange;
+  bucket?: Bucket;
+  multiplier?: number;
   realMode?: boolean;
   thresholdAction?: React.ReactNode;
   exportAction?: React.ReactNode;
@@ -83,6 +92,11 @@ export function DrilldownDialog({
   category = 'database',
   environment = 'Produção',
   period = '24h',
+  periodLabel = period,
+  customPeriod = false,
+  range,
+  bucket,
+  multiplier = 1,
   realMode = true,
   thresholdAction,
   exportAction,
@@ -95,9 +109,9 @@ export function DrilldownDialog({
   const hours = periodToHours(period);
 
   const showLiveDetails = Boolean(metric) && realMode;
-  const isDatabase = realMode && category === 'database';
-  const isTokens = realMode && category === 'tokens';
-  const isSla = realMode && category === 'sla';
+  const isDatabase = realMode && !customPeriod && category === 'database';
+  const isTokens = realMode && !customPeriod && category === 'tokens';
+  const isSla = realMode && !customPeriod && category === 'sla';
 
   const gcpResourcesResult = useGcpResources({ env: backendEnv }, showLiveDetails && activeTab === 'resources');
   const slowQueriesResult = useSlowQueries(backendEnv, { hours, thresholdMs: 500 },
@@ -112,6 +126,7 @@ export function DrilldownDialog({
   const IconComponent = categoryIcons[category] ?? Database;
   const severityLabel = metric.severity === 'critical' ? 'crítico' : 'atenção';
   const isAvailable = metric.available !== false;
+  const history = getMetricHistory(metric, period, multiplier, range, bucket);
 
   return (
     <Dialog open={Boolean(metric)} onOpenChange={(open) => !open && onClose()}>
@@ -161,8 +176,9 @@ export function DrilldownDialog({
               <span className="font-display text-[38px] font-bold leading-none tracking-[-.05em] text-foreground">
                 {metric.value}
               </span>
+              {metric.resourceHistoryOnly && <p className="mt-1 text-xs text-muted-foreground">Valor agregado do ambiente</p>}
               {isAvailable && <span className="mt-2 block text-xs text-muted-foreground">
-                {metric.change} vs. período anterior ({period})
+                {metric.change} vs. período anterior ({periodLabel})
               </span>}
             </div>
             {!isAvailable && metric.reason && (
@@ -182,6 +198,17 @@ export function DrilldownDialog({
             </div>
           )}
         </div>
+
+        <section aria-labelledby="metric-history-title" className="min-w-0 border-b border-border px-4 py-4 sm:px-6">
+          <h3 id="metric-history-title" className="text-sm font-semibold">Histórico da estatística</h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {[environment, periodLabel, metric.unit, history?.timestamps && 'UTC'].filter(Boolean).join(' · ')}
+            {metric.resourceHistoryOnly && ` · ${history?.series.length === 1 ? history.series[0].name : 'Recursos da busca'}`}
+          </p>
+          {history ? <div className="mt-3 min-w-0" data-testid="metric-history">
+            <ApexChart {...history} zoomable={history.labels.length > 1} />
+          </div> : <p className="mt-3 text-sm text-muted-foreground">Sem amostras para este filtro.</p>}
+        </section>
 
         {/* Navigation Tabs */}
         <div className="px-6 pt-4">
@@ -210,6 +237,8 @@ export function DrilldownDialog({
                 </TabsTrigger>
               )}
             </TabsList>
+            {realMode && customPeriod && ['database', 'tokens', 'sla'].includes(category) &&
+              <p className="mt-2 text-xs text-muted-foreground">Para consultar os logs, selecione um dos períodos predefinidos.</p>}
 
             {/* TAB: Resources */}
             <TabsContent value="resources" className="mt-4 focus-visible:outline-none">

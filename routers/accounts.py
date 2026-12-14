@@ -1,13 +1,39 @@
 """Administrator access to local dashboard accounts."""
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, SecretStr, field_validator
 from email_validator import validate_email
 
 from schemas import UserRBACContext, UserRole
-from security import require_role
-from services.accounts import DEFAULT_ACCOUNTS, list_accounts, save_account
+from security import SESSION_COOKIE, require_role, require_session_request
+from services.accounts import DEFAULT_ACCOUNTS, SESSION_TTL, end_session, list_accounts, save_account, start_session
 
 router = APIRouter(dependencies=[Depends(require_role(UserRole.INFRA_ADMIN))])
+session_router = APIRouter()
+
+
+class SessionLogin(BaseModel):
+    email: str = Field(max_length=254)
+    password: SecretStr
+
+
+@session_router.post("/session", dependencies=[Depends(require_session_request)])
+def login(config: SessionLogin, request: Request, response: Response):
+    email = config.email.strip().lower()
+    session = start_session(email, config.password.get_secret_value(), request.cookies.get(SESSION_COOKIE))
+    if session is None:
+        raise HTTPException(401, "E-mail ou senha inválidos")
+    token, role = session
+    response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_TTL, secure=True, httponly=True, samesite="strict")
+    response.headers["Cache-Control"] = "no-store"
+    return {"email": email, "role": role}
+
+
+@session_router.delete("/session", status_code=204, dependencies=[Depends(require_session_request)])
+def logout(request: Request, response: Response):
+    if token := request.cookies.get(SESSION_COOKIE):
+        end_session(token)
+    response.delete_cookie(SESSION_COOKIE, secure=True, httponly=True, samesite="strict")
+    response.headers["Cache-Control"] = "no-store"
 
 
 class AccountInput(BaseModel):

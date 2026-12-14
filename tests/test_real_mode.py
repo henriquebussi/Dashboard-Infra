@@ -145,6 +145,37 @@ def test_overview_demo_mode_isolation(client: TestClient) -> None:
     assert payload.database.qps.current_value > 0
 
 
+def test_custom_overview_uses_exact_window(client: TestClient, monkeypatch) -> None:
+    start = datetime(2026, 11, 10, 3, tzinfo=timezone.utc)
+    end = datetime(2026, 11, 11, 2, 59, 59, 999000, tzinfo=timezone.utc)
+    params = {"period": "custom", "start_time": start.isoformat(), "end_time": end.isoformat()}
+    cache = MagicMock()
+
+    async def read_cache(*, fetcher, **_kwargs):
+        return await fetcher(), False
+
+    cache.get_or_fetch_with_meta = AsyncMock(side_effect=read_cache)
+    service = CachedGCPMetricsService("test-project", cache, project_map={"PROD": "test-project"})
+    query = AsyncMock(return_value=[])
+    monkeypatch.setattr(service._client_for_project("test-project"), "query_metric", query)
+    monkeypatch.setattr(app.state, "gcp_service", service, raising=False)
+
+    real = client.get("/api/v1/metrics/overview", params=params)
+    assert real.status_code == 200
+    assert real.json()["bucket_seconds"] == 900
+    windows = {(call.kwargs["start_time"], call.kwargs["end_time"]) for call in query.call_args_list}
+    assert windows == {(start, end), (start - (end - start), start)}
+
+    query.reset_mock()
+    demo = client.get("/api/v1/metrics/overview", params={**params, "source": "demo"})
+    assert demo.status_code == 200
+    payload = DashboardMetricsPayload.model_validate(demo.json())
+    assert payload.data_source == "demo"
+    assert payload.database.qps.time_series[0].timestamp == start
+    assert payload.database.qps.time_series[-1].timestamp == end
+    query.assert_not_called()
+
+
 def test_export_includes_provenance(client: TestClient) -> None:
     """Verify report exports include data source and provenance columns."""
     resp = client.get("/api/v1/export?format=csv&source=demo")
@@ -196,6 +227,7 @@ def test_sla_availability_uses_checks_before_cloudsql(monkeypatch, uptime, expec
     assert reading.available
     assert reading.current_value == expected
     assert reading.gcp_metric_types == [selected_type]
+    assert reading.resources[0].timestamps == [point.timestamp for point in reading.time_series]
 
 
 @pytest.mark.parametrize("success, failed, expected", [(9, 91, 9.0), (0, 20, 0.0), (20, 0, 100.0), (0, 0, None)])

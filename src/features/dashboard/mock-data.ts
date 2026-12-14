@@ -1,3 +1,6 @@
+import type { CalendarRange } from '@/lib/calendarRange';
+import type { Bucket } from '@/lib/api';
+
 export type Period = '1h' | '24h' | '7d' | '30d';
 export type Environment = 'Produção' | 'Homologação' | 'Desenvolvimento';
 
@@ -11,7 +14,15 @@ export type Metric = {
   severity?: 'warning' | 'critical';
   action?: string;
   description: string;
-  resources: { name: string; value: string; detail: string; severity?: 'warning' | 'critical' }[];
+  resources: {
+    name: string;
+    value: string;
+    detail: string;
+    severity?: 'warning' | 'critical';
+    series?: number[];
+    timestamps?: string[];
+  }[];
+  resourceHistoryOnly?: boolean;
   series: number[];
   timestamps?: string[];
   /** True when the metric was populated by the backend API. */
@@ -28,7 +39,7 @@ export type SectionData = {
   eyebrow: string;
   summary: string;
   metrics: Metric[];
-  series: { name: string; values: number[]; color?: string }[];
+  series: { name: string; values: number[] }[];
 };
 
 const resourceNames = ['solo-primary', 'clima-replica', 'imagens-drone', 'sensores-store', 'telemetria-stream'];
@@ -84,7 +95,7 @@ export const sections: SectionData[] = [
     ],
     series: [
       { name: 'Consultas / s', values: [1680, 1540, 1490, 1460, 1530, 1780, 2120, 2380, 2490, 2310, 2160, 2280, 2410, 2580, 2460, 2330, 2510, 2670, 2520, 2380, 2240, 2110, 1940, 1810] },
-      { name: 'Tempo médio de resposta (ms)', values: [39, 37, 38, 36, 38, 40, 44, 49, 53, 48, 43, 42, 45, 51, 47, 42, 46, 50, 45, 43, 41, 40, 39, 42], color: '#72a897' },
+      { name: 'Tempo médio de resposta (ms)', values: [39, 37, 38, 36, 38, 40, 44, 49, 53, 48, 43, 42, 45, 51, 47, 42, 46, 50, 45, 43, 41, 40, 39, 42] },
     ],
   },
   {
@@ -98,7 +109,7 @@ export const sections: SectionData[] = [
     ],
     series: [
       { name: 'Utilização de CPU', values: [48, 45, 43, 44, 46, 52, 61, 69, 73, 70, 66, 68, 72, 75, 72, 69, 74, 78, 76, 71, 68, 62, 56, 51] },
-      { name: 'Utilização de memória', values: [62, 61, 60, 60, 61, 63, 66, 69, 73, 72, 71, 72, 74, 76, 74, 72, 74, 77, 75, 73, 72, 69, 66, 64], color: '#72a897' },
+      { name: 'Utilização de memória', values: [62, 61, 60, 60, 61, 63, 66, 69, 73, 72, 71, 72, 74, 76, 74, 72, 74, 77, 75, 73, 72, 69, 66, 64] },
     ],
   },
   {
@@ -111,9 +122,9 @@ export const sections: SectionData[] = [
       metric('latency', 'Latência média', '18.6 ms', '−2.4%', 'down', 'Latência média das requisições de armazenamento.', resourceBreakdown(['14 ms', '19 ms', '24 ms', '17 ms'], 'milissegundos')),
     ],
     series: [
-      { name: 'Dados quentes', color: '#216b4e', values: [146, 145, 144, 144, 145, 147, 150, 153, 156, 158, 160, 162, 164, 166, 168, 169, 171, 173, 175, 177, 179, 181, 183, 184] },
-      { name: 'Nearline', color: '#72a897', values: [112, 112, 113, 113, 114, 115, 116, 116, 117, 118, 119, 120, 120, 121, 122, 123, 124, 124, 125, 126, 127, 128, 129, 130] },
-      { name: 'Arquivo', color: '#bfd8ca', values: [86, 86, 86, 87, 87, 88, 88, 89, 89, 90, 90, 91, 91, 92, 92, 93, 93, 94, 95, 95, 96, 96, 97, 98] },
+      { name: 'Dados quentes', values: [146, 145, 144, 144, 145, 147, 150, 153, 156, 158, 160, 162, 164, 166, 168, 169, 171, 173, 175, 177, 179, 181, 183, 184] },
+      { name: 'Nearline', values: [112, 112, 113, 113, 114, 115, 116, 116, 117, 118, 119, 120, 120, 121, 122, 123, 124, 124, 125, 126, 127, 128, 129, 130] },
+      { name: 'Arquivo', values: [86, 86, 86, 87, 87, 88, 88, 89, 89, 90, 90, 91, 91, 92, 92, 93, 93, 94, 95, 95, 96, 96, 97, 98] },
     ],
   },
   {
@@ -125,8 +136,8 @@ export const sections: SectionData[] = [
       metric('failures', 'Falhas de jobs', '23', '+9', 'up', 'Jobs com falha ou tempo esgotado na janela de análise atual.', resourceBreakdown(['12 falhas', '6 falhas', '3 falhas', '2 falhas'], 'falhas', 0), 'critical', 'Inspecionar execuções com falha'),
     ],
     series: [
-      { name: 'Jobs concluídos / h', values: [486, 422, 390, 372, 401, 518, 642, 718, 746, 702, 664, 691, 724, 768, 741, 710, 756, 784, 762, 721, 682, 638, 590, 534], color: '#216b4e' },
-      { name: 'Pools de processamento ativos', values: [242, 218, 204, 196, 214, 276, 332, 368, 384, 358, 336, 350, 368, 394, 380, 362, 386, 404, 390, 368, 346, 324, 298, 270], color: '#72a897' },
+      { name: 'Jobs concluídos / h', values: [486, 422, 390, 372, 401, 518, 642, 718, 746, 702, 664, 691, 724, 768, 741, 710, 756, 784, 762, 721, 682, 638, 590, 534] },
+      { name: 'Pools de processamento ativos', values: [242, 218, 204, 196, 214, 276, 332, 368, 384, 358, 336, 350, 368, 394, 380, 362, 386, 404, 390, 368, 346, 324, 298, 270] },
     ],
   },
   {
@@ -137,7 +148,7 @@ export const sections: SectionData[] = [
       metric('error-rate', 'Taxa de erro', '0.84%', '+0.21%', 'up', 'Requisições de inferência com falha em relação ao total de requisições.', resourceBreakdown(['1.2%', '0.8%', '0.4%', '0.3%'], 'taxa de erro', 0), 'warning', 'Revisar erros do endpoint'),
       metric('rate-limits', 'Requisições limitadas', '128', '−12.4%', 'down', 'Requisições limitadas após atingir as cotas configuradas.', resourceBreakdown(['62 requisições', '34 requisições', '21 requisições', '11 requisições'], 'requisições')),
     ],
-    series: [{ name: 'Tokens (milhões)', values: [4.1, 3.8, 3.6, 3.5, 3.8, 4.4, 5.1, 6.2, 7.1, 6.8, 6.4, 6.9, 7.4, 8.2, 7.8, 7.6, 8.1, 8.6, 8.3, 7.9, 7.3, 6.8, 5.9, 5.0], color: '#216b4e' }],
+    series: [{ name: 'Tokens (milhões)', values: [4.1, 3.8, 3.6, 3.5, 3.8, 4.4, 5.1, 6.2, 7.1, 6.8, 6.4, 6.9, 7.4, 8.2, 7.8, 7.6, 8.1, 8.6, 8.3, 7.9, 7.3, 6.8, 5.9, 5.0] }],
   },
   {
     id: 'sla', title: 'Geral / SLA', eyebrow: 'CONFIABILIDADE DO SERVIÇO', summary: 'Disponibilidade, erros e crescimento',
@@ -148,8 +159,8 @@ export const sections: SectionData[] = [
       metric('growth', 'Tendência de crescimento', '+12.8%', '+1,6 p.p.', 'up', 'Variação do volume agregado de carga em relação ao período anterior.', resourceBreakdown(['+16.4%', '+12.8%', '+9.1%', '+7.6%'], 'crescimento')),
     ],
     series: [
-      { name: 'Disponibilidade (%)', values: [99.98, 99.99, 100, 99.98, 99.97, 99.96, 99.95, 99.94, 99.96, 99.98, 99.99, 99.97, 99.95, 99.94, 99.97, 99.98, 99.99, 99.97, 99.96, 99.98, 99.99, 100, 99.98, 99.97], color: '#216b4e' },
-      { name: 'Índice de saúde da plataforma', values: [98.2, 98.4, 98.8, 98.5, 98.1, 97.8, 97.5, 97.2, 97.6, 98.1, 98.5, 98.2, 97.9, 97.6, 98.0, 98.3, 98.6, 98.2, 98.0, 98.3, 98.5, 98.8, 98.4, 98.1], color: '#72a897' },
+      { name: 'Disponibilidade (%)', values: [99.98, 99.99, 100, 99.98, 99.97, 99.96, 99.95, 99.94, 99.96, 99.98, 99.99, 99.97, 99.95, 99.94, 99.97, 99.98, 99.99, 99.97, 99.96, 99.98, 99.99, 100, 99.98, 99.97] },
+      { name: 'Índice de saúde da plataforma', values: [98.2, 98.4, 98.8, 98.5, 98.1, 97.8, 97.5, 97.2, 97.6, 98.1, 98.5, 98.2, 97.9, 97.6, 98.0, 98.3, 98.6, 98.2, 98.0, 98.3, 98.5, 98.8, 98.4, 98.1] },
     ],
   },
 ];
@@ -165,7 +176,34 @@ export const resources = [
   { name: 'inferencia-ia', env: 'Produção', service: 'Vertex AI', region: 'us-central1', type: 'Uso de tokens' },
 ] as const;
 
-export const generateHourlySeries = (period: Period, points: number[]) => {
+const periodMinutes: Record<Period, number> = { '1h': 60, '24h': 1440, '7d': 10080, '30d': 43200 };
+const bucketMinutes: Record<Exclude<Bucket, 'auto'>, number> = { '1m': 1, '5m': 5, '15m': 15, '1h': 60, '6h': 360 };
+
+/** Merge existing simulated samples into the requested buckets without adding samples. */
+export function groupDemoSamples(times: number[], values: number[], bucket: Bucket = 'auto') {
+  if (bucket === 'auto' || !times.length) return times.map((time, index) => ({ time, value: values[index], index }));
+  const width = bucketMinutes[bucket] * 60_000;
+  const groups = new Map<number, { index: number; time: number; sum: number; count: number }>();
+  times.forEach((time, index) => {
+    const group = Math.floor((time - times[0]) / width);
+    const sample = groups.get(group) ?? { index, time, sum: 0, count: 0 };
+    sample.sum += values[index];
+    sample.count++;
+    groups.set(group, sample);
+  });
+  return [...groups.values()].map(({ index, time, sum, count }) => ({ index, time, value: Number((sum / count).toFixed(2)) }));
+}
+
+export const generateHourlySeries = (period: Period, points: number[], range?: CalendarRange, bucket?: Bucket) => {
+  if (range) {
+    const start = Date.parse(range.startTime);
+    const duration = Date.parse(range.endTime) - start;
+    const format = new Intl.DateTimeFormat('pt-BR', {
+      day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+    });
+    const samples = groupDemoSamples(points.map((_, index) => start + duration * index / points.length), points, bucket);
+    return { labels: samples.map(sample => format.format(sample.time)), values: samples.map(sample => sample.value) };
+  }
   const count = period === '1h' ? 12 : period === '24h' ? 24 : period === '7d' ? 28 : 30;
   const labels = period === '1h'
     ? Array.from({ length: 12 }, (_, i) => `${i * 5}m`)
@@ -182,5 +220,7 @@ export const generateHourlySeries = (period: Period, points: number[]) => {
         ? Number((slice.reduce((a, b) => a + b, 0) / slice.length).toFixed(2))
         : 0;
     });
-  return { labels, values };
+  if (!bucket || bucket === 'auto') return { labels, values };
+  const samples = groupDemoSamples(values.map((_, index) => periodMinutes[period] * 60_000 * index / count), values, bucket);
+  return { labels: samples.map(sample => labels[sample.index]), values: samples.map(sample => sample.value) };
 };

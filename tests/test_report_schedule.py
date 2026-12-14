@@ -18,24 +18,24 @@ def test_admin_schedule_and_audit(monkeypatch, tmp_path):
         "recipient": "infra@example.com", "frequency": "daily",
         "environment": "DEV", "period": "24h", "format": "pdf",
     }
-    admin = ("admin@dashboard", "123")
-    viewer = ("viewer@dashboard", "123")
-    assert client.post("/api/v1/reports/schedules", json=config, auth=viewer).status_code == 403
-    response = client.post("/api/v1/reports/schedules", json=config, auth=admin)
+    admin = {"Authorization": "Bearer test-admin"}
+    viewer = {"Authorization": "Bearer test-viewer"}
+    assert client.post("/api/v1/reports/schedules", json=config, headers=viewer).status_code == 403
+    response = client.post("/api/v1/reports/schedules", json=config, headers=admin)
     assert response.status_code == 201
     ident = response.json()["id"]
-    listed = client.get("/api/v1/reports/schedules", auth=admin)
+    listed = client.get("/api/v1/reports/schedules", headers=admin)
     assert listed.status_code == 200
     assert listed.json()[0]["recipient"] == config["recipient"]
-    assert client.get("/api/v1/reports/schedules", auth=viewer).status_code == 403
+    assert client.get("/api/v1/reports/schedules", headers=viewer).status_code == 403
     config["frequency"] = "monthly"
-    assert client.put(f"/api/v1/reports/schedules/{ident}", json=config, auth=admin).status_code == 200
-    assert client.delete(f"/api/v1/reports/schedules/{ident}", auth=viewer).status_code == 403
-    assert client.delete(f"/api/v1/reports/schedules/{ident}", auth=admin).status_code == 204
-    events = client.get("/api/v1/audit-logs", auth=admin).json()
+    assert client.put(f"/api/v1/reports/schedules/{ident}", json=config, headers=admin).status_code == 200
+    assert client.delete(f"/api/v1/reports/schedules/{ident}", headers=viewer).status_code == 403
+    assert client.delete(f"/api/v1/reports/schedules/{ident}", headers=admin).status_code == 204
+    events = client.get("/api/v1/audit-logs", headers=admin).json()
     changes = [entry for entry in events if entry["targeted_metric"] == f"report_schedule.{ident}"]
     assert len(changes) == 3
-    assert all(entry["user_id"] == "admin@dashboard" for entry in changes)
+    assert all(entry["user_id"] == "admin@example.com" for entry in changes)
 
 
 def test_failed_delivery_retries_and_does_not_send_demo(monkeypatch, tmp_path):
@@ -61,20 +61,20 @@ def test_report_download_requires_admin(monkeypatch, tmp_path):
     monkeypatch.setenv("DASHBOARD_STATE_DB", str(tmp_path / "reports.sqlite3"))
     client = TestClient(app)
     path = "/api/v1/reports/download?environment=PROD&period=7d&format=pdf"
-    assert client.get(path, auth=("viewer@dashboard", "123")).status_code == 403
-    assert client.get(path, auth=("admin@dashboard", "123")).status_code == 503
+    assert client.get(path, headers={"Authorization": "Bearer test-viewer"}).status_code == 403
+    assert client.get(path, headers={"Authorization": "Bearer test-admin"}).status_code == 503
 
 
 def test_delivery_status_requires_admin_and_reports_missing_configuration(monkeypatch):
     monkeypatch.delenv("REPORT_SMTP_HOST", raising=False)
     client = TestClient(app)
     path = "/api/v1/reports/schedules/delivery"
-    assert client.get(path, auth=("viewer@dashboard", "123")).status_code == 403
-    assert client.get(path, auth=("admin@dashboard", "123")).json() == {"configured": False}
+    assert client.get(path, headers={"Authorization": "Bearer test-viewer"}).status_code == 403
+    assert client.get(path, headers={"Authorization": "Bearer test-admin"}).json() == {"configured": False}
     monkeypatch.setenv("REPORT_SMTP_HOST", "smtp.example.com")
     monkeypatch.setenv("REPORT_SMTP_FROM", "sender@example.com")
     monkeypatch.delenv("REPORT_SMTP_USER", raising=False)
-    assert client.get(path, auth=("admin@dashboard", "123")).json() == {"configured": True}
+    assert client.get(path, headers={"Authorization": "Bearer test-admin"}).json() == {"configured": True}
 
 
 @pytest.mark.parametrize(("frequency", "expected"), [

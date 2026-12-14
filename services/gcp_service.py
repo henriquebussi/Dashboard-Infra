@@ -486,11 +486,12 @@ class GCPMonitoringService:
             return await asyncio.to_thread(read)
 
     async def raw_series_page(self, metric_type: str, period: str, end: datetime,
-                              page_token: str, environment_label: str, env: str) -> dict:
+                              page_token: str, environment_label: str, env: str,
+                              start_time: Optional[datetime] = None) -> dict:
         filters = [f'metric.type={json.dumps(metric_type)}', f'project={json.dumps(self.project_id)}']
         if environment_label:
             filters.append(f'resource.labels.{environment_label}={json.dumps(env)}')
-        start = end - timedelta(seconds=_period_to_seconds(period))
+        start = start_time if start_time is not None else end - timedelta(seconds=_period_to_seconds(period))
 
         def read():
             pager = self._get_monitoring_client().list_time_series(
@@ -910,11 +911,11 @@ class CachedGCPMetricsService:
         return {"project": project, "scope": scope, "warning": warning, **page}
 
     async def catalog_series(self, env: Environment, metric_type: str, period: TimePeriod,
-                             end: datetime, page_token: str) -> dict:
+                             end: datetime, page_token: str, start_time: Optional[datetime] = None) -> dict:
         project, scope, warning = self.resolve_environment(env)
         label = os.getenv("GCP_ENV_LABEL", "").strip() if scope == "label-filtered" else ""
         page = await self._client_for_project(project).raw_series_page(
-            metric_type, period.value, end, page_token, label, env.value,
+            metric_type, period.value, end, page_token, label, env.value, start_time,
         )
         return {**page, "scope": scope, "warning": warning}
 
@@ -984,11 +985,12 @@ class CachedGCPMetricsService:
                 resources=[],
             )
 
-        period_seconds = defn.window_seconds or _period_to_seconds(filters.time_period)
         if filters.time_period == TimePeriod.CUSTOM:
-            period_seconds = int((filters.end_time - filters.start_time).total_seconds())
-        if defn.is_daily_snapshot:
-            period_seconds = max(period_seconds, 86400)
+            period_seconds = max(1, int((filters.end_time - filters.start_time).total_seconds()))
+        else:
+            period_seconds = defn.window_seconds or _period_to_seconds(filters.time_period)
+            if defn.is_daily_snapshot:
+                period_seconds = max(period_seconds, 86400)
         bucket_sec = calculate_bucket_seconds(
             period_seconds=period_seconds,
             bucket_override=filters.bucket,
@@ -1026,7 +1028,7 @@ class CachedGCPMetricsService:
             cache_key = self.build_metric_cache_key(
                 project=target_project,
                 metric_type=candidate_type,
-                period=f"{period_seconds}:{filters.end_time}" if filters.time_period == TimePeriod.CUSTOM else str(period_seconds),
+                period=f"{filters.start_time}/{filters.end_time}" if filters.time_period == TimePeriod.CUSTOM else str(period_seconds),
                 bucket_seconds=bucket_sec,
                 filter_str=f"{combined_filter}|{aligner}|{defn.reducer}|{defn.group_by_fields}|{defn.id}|{effective_env.value if env_label else ''}",
             )
@@ -1038,9 +1040,9 @@ class CachedGCPMetricsService:
 
             async def _fetch_dual() -> Tuple[List[MetricSeries], List[MetricSeries]]:
                 cur_end = filters.end_time if filters.time_period == TimePeriod.CUSTOM else datetime.now(timezone.utc)
-                cur_start = cur_end - timedelta(seconds=period_seconds)
+                cur_start = filters.start_time if filters.time_period == TimePeriod.CUSTOM else cur_end - timedelta(seconds=period_seconds)
                 prev_end = cur_start
-                prev_start = prev_end - timedelta(seconds=period_seconds)
+                prev_start = prev_end - (cur_end - cur_start)
                 monitoring = self._client_for_project(target_project)
                 cur_task = monitoring.query_metric(
                     metric_type=candidate_type,
@@ -1270,6 +1272,7 @@ class CachedGCPMetricsService:
                     value=round(r_val, 2),
                     labels=s.labels,
                     series=[round(p.value, 2) for p in s.points],
+                    timestamps=[p.timestamp for p in s.points],
                 )
             )
 
@@ -1561,7 +1564,8 @@ class CachedGCPMetricsService:
         # Local threshold alert evaluation
         active_alerts = evaluate_local_alerts(db, cloud, storage, proc, tokens, sla)
 
-        period_seconds = _period_to_seconds(filters.time_period)
+        period_seconds = (max(1, int((filters.end_time - filters.start_time).total_seconds()))
+                          if filters.time_period == TimePeriod.CUSTOM else _period_to_seconds(filters.time_period))
         bucket_sec = calculate_bucket_seconds(period_seconds, filters.bucket)
 
         # Overall data source provenance

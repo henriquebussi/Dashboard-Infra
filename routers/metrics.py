@@ -39,7 +39,8 @@ router = APIRouter()
 
 
 @router.get("/session")
-async def session(user: UserRBACContext = Depends(get_current_user)):
+async def session(response: Response, user: UserRBACContext = Depends(get_current_user)):
+    response.headers["Cache-Control"] = "no-store"
     return {"email": user.email, "role": user.role}
 
 

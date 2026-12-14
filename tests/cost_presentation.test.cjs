@@ -20,8 +20,9 @@ function load(file, dependencies = {}) {
   }});
   return exports;
 }
-const overview = load('src/lib/overview.ts');
 const mock = load('src/features/dashboard/mock-data.ts');
+const history = load('src/features/dashboard/metricHistory.ts', { './mock-data': mock });
+const overview = load('src/lib/overview.ts', { '@/features/dashboard/metricHistory': history });
 const names = ['ArrowDownRight', 'ArrowRight', 'ArrowUpRight', 'HelpCircle', 'Minus'];
 const icons = Object.fromEntries(names.map(name => [name, name]));
 const source = load('src/features/dashboard/SourceDot.tsx', {
@@ -35,6 +36,7 @@ const ui = load('src/features/dashboard/MetricCard.tsx', {
   '@/components/ui/tooltip': { Tooltip: 'Tooltip', TooltipContent: 'TooltipContent', TooltipTrigger: 'TooltipTrigger' },
   './ApexChart': { ApexChart: function ApexChart(props) { chartCalls.push(props); return { type: 'Chart', props }; } },
   './mock-data': mock,
+  './metricHistory': history,
   './SourceDot': source,
   './metricPresentation': load('src/features/dashboard/metricPresentation.ts'),
 });
@@ -171,6 +173,10 @@ test('GCP availability distinguishes measured uptime from returned telemetry', (
   assert.equal(overview.getOverviewTelemetryStatus({ ...payload, cloud: { cpu_percent: { ...cpu, source: 'cache' } } }), 'cache');
   assert.equal(overview.getOverviewTelemetryStatus({ ...payload, cloud: { cpu_percent: { ...cpu, source: 'estimated' } } }), null);
   assert.equal(overview.getOverviewTelemetryStatus({ data_source: 'gcp' }), null);
+  const range = { startTime: '2026-12-03T00:00:00Z', endTime: '2026-12-03T23:59:59Z' };
+  assert.equal(overview.getOverviewTelemetryStatus(payload, range), 'gcp');
+  assert.equal(overview.getOverviewTelemetryStatus(payload, { ...range, endTime: range.startTime }), null);
+  assert.equal(overview.getOverviewTelemetryStatus({ ...payload, data_source: 'demo' }, range), null);
   const measured = { ...payload, sla: { availability_percent: { ...cpu, current_value: 0 } } };
   assert.equal(overview.getOverviewAvailability(measured), '0%');
 });
@@ -309,5 +315,35 @@ test('metric search accepts unaccented terms and matches discovered resources', 
 
   const firstMetric = { ...database.metrics[0], resources: [{ name: 'instância ré́plica' }] };
   const byResource = scope.getRealScopedSection({ ...database, metrics: [firstMetric] }, scope.ALL_SERVICES, 'instancia replica');
-  assert.equal(byResource.metrics[0], firstMetric);
+  assert.equal(byResource.metrics[0].id, firstMetric.id);
+});
+
+test('activity chart uses the searched resource samples instead of the aggregate', () => {
+  const scope = load('src/features/dashboard/dashboardScope.ts', { './mock-data': mock });
+  const database = mock.sections.find(section => section.id === 'database');
+  const points = [{ timestamp: '2026-11-18T10:00:00Z', value: 99 },
+    { timestamp: '2026-11-18T11:00:00Z', value: 100 }];
+  const payload = { data_source: 'gcp', active_alerts: [], database: {
+    qps: inputReading({ available: true, source: 'gcp', time_series: points, resources: [
+      { name: 'réplica A', value: 0, series: [0], timestamps: [points[1].timestamp] },
+      { name: 'primário', value: 100, series: [100], timestamps: [points[0].timestamp] },
+    ] }),
+  } };
+  const [live] = overview.applyOverviewToSections([database], payload);
+  const filtered = scope.getRealScopedSection(live, scope.ALL_SERVICES, 'replica a');
+  const chart = overview.buildOverviewChart(filtered, payload, { searching: true });
+  assert.equal(chart.series.length, 1);
+  assert.match(chart.series[0].name, /réplica A/);
+  assert.deepEqual(Array.from(chart.series[0].values), [0]);
+  const detail = history.getMetricHistory(filtered.metrics[0], '24h', 1);
+  assert.deepEqual(Array.from(detail.labels), ['2026-11-18T11:00:00.000Z']);
+  assert.equal(history.getMetricHistory(filtered.metrics[0], '24h', 1,
+    { startTime: '2026-11-18T09:00:00Z', endTime: '2026-11-18T10:30:00Z' }), null);
+});
+
+test('demonstration grouping combines existing points without increasing resolution', () => {
+  const metric = { ...mock.sections[0].metrics[0], series: Array.from({ length: 24 }, (_, i) => i) };
+  const grouped = history.getMetricHistory(metric, '24h', 1, undefined, '6h');
+  assert.deepEqual(Array.from(grouped.series[0].values), [2.5, 8.5, 14.5, 20.5]);
+  assert.equal(history.getMetricHistory(metric, '24h', 1, undefined, '1m').series[0].values.length, 24);
 });

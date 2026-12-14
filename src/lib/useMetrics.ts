@@ -27,6 +27,7 @@ import {
   type GcpResourceMetadata,
   type MetricCategory,
   type OverviewResponse,
+  type OverviewOptions,
   type Period,
   type SlowQueryResponse,
   type TokenUsageResponse,
@@ -184,14 +185,15 @@ export interface UseOverviewResult extends AsyncState<OverviewResponse> {
 export function useOverview(
   env: Environment,
   period: Period,
-  options: { service?: string; resourceId?: string; bucket?: string; source?: string } = {},
+  options: OverviewOptions = {},
   enabled = true,
   pollMs = 30_000,
 ): UseOverviewResult {
   return useAsyncPoll(
     signal => fetchOverview(env, period, options, signal),
     pollMs,
-    [env, period, options.service, options.resourceId, options.bucket, options.source],
+    [env, period, options.service, options.resourceId, options.bucket, options.source,
+      options.range?.startTime, options.range?.endTime],
     enabled,
   );
 }

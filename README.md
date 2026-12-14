@@ -2,14 +2,17 @@
 
 Painel de infraestrutura e FinOps com frontend React/Vite e API FastAPI. O modo **Demo** permite explorar o painel sem configurar serviços externos.
 
-## Contas de acesso local
+## Contas de acesso
 
-| E-mail | Senha | Permissão |
-| --- | --- | --- |
-| `viewer@dashboard` | `123` | Somente leitura |
-| `admin@dashboard` | `123` | Administração |
+Depois de instalar as dependências, crie o primeiro administrador no terminal, usando o mesmo `DASHBOARD_STATE_DB` que a API. A senha é solicitada sem eco.
 
-Em um clone novo, as duas contas padrão já estão disponíveis assim que o backend inicia. O backend cadastra as contas no SQLite na primeira inicialização e armazena as senhas como hashes com salt. O acesso local funciona sem cadastro manual e sem arquivo `.env`.
+```bash
+.venv/bin/python -m scripts.create_admin admin@example.org
+```
+
+O administrador cadastra leitores e outros administradores no menu **Usuários**. O botão **Abrir demonstração** na tela de login abre uma versão com dados simulados sem conta. Ao abrir um banco antigo, a API desativa contas que ainda usam a antiga senha de demonstração. Um administrador pode reativá-las definindo uma nova senha.
+
+O navegador usa uma sessão de até oito horas em cookie `Secure`, `HttpOnly` e `SameSite=Strict`. Sair ou mudar a senha, e-mail ou função revoga a sessão no servidor. Publique em HTTPS com frontend e API no mesmo site, de preferência servindo `/api` pela mesma origem. Para origens distintas no mesmo site, inclua a origem exata do frontend em `CORS_ORIGINS`. Clientes de API existentes podem continuar usando seus tokens Bearer ou HTTP Basic com contas ativas.
 
 ## Instalação
 
@@ -43,7 +46,7 @@ Acesse o [dashboard](http://localhost:5173) ou a [documentação da API](http://
 
 O backend cria automaticamente o arquivo `dashboard-state.sqlite3` ao iniciar. O SQLite guarda as contas, as regras personalizadas e a trilha de auditoria. Configure `DASHBOARD_STATE_DB` no `.env` para usar outro caminho.
 
-O Git ignora o arquivo padrão. Cada clone começa com seu próprio banco local e as duas contas padrão.
+O Git ignora o arquivo padrão. Cada clone começa com seu próprio banco local sem contas pré-cadastradas.
 
 ## Integrações opcionais
 

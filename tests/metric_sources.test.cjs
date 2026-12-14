@@ -17,7 +17,9 @@ function load(file, dependencies = {}) {
   }});
   return exports;
 }
-const overview = load('src/lib/overview.ts');
+const mock = load('src/features/dashboard/mock-data.ts');
+const history = load('src/features/dashboard/metricHistory.ts', { './mock-data': mock });
+const overview = load('src/lib/overview.ts', { '@/features/dashboard/metricHistory': history });
 const sources = load('src/lib/metricSources.ts', { './overview': overview });
 const component = load('src/features/dashboard/MetricSourceOverview.tsx', { '@/lib/metricSources': sources });
 function text(tree) {
@@ -46,5 +48,5 @@ test('source inventory is additive and limited to Real mode', () => {
   const page = fs.readFileSync('src/pages/dashboard.tsx', 'utf8');
   const diagnostics = page.match(/\{realMode && !qdrantArea && \(\s*<section aria-labelledby="diagnostics-heading"[\s\S]*?<\/section>/)?.[0] ?? "";
   assert.ok(diagnostics.includes("<MetricSourceOverview />"));
-  assert.ok(diagnostics.includes("<MetricExplorer env={backendEnv} period={period} onSamples={recordMonitoringSamples} />"));
+  assert.match(diagnostics, /<MetricExplorer\s+env=\{backendEnv\}[^>]*onSamples=\{recordMonitoringSamples\}/);
 });

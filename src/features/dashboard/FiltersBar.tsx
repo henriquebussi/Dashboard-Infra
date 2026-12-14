@@ -10,6 +10,8 @@ type Props = {
   realMode: boolean;
   collectionScope?: React.ReactNode;
   period: Period;
+  customPeriod?: React.ReactNode;
+  customPeriodActive?: boolean;
   setPeriod: (value: Period) => void;
   bucket?: Bucket;
   setBucket?: (value: Bucket) => void;
@@ -26,6 +28,8 @@ export function FiltersBar({
   realMode,
   collectionScope,
   period,
+  customPeriod,
+  customPeriodActive,
   setPeriod,
   bucket = 'auto',
   setBucket,
@@ -47,17 +51,18 @@ export function FiltersBar({
             <button
               key={item}
               type="button"
-              aria-pressed={period === item}
+              aria-pressed={!customPeriodActive && period === item}
               onClick={() => setPeriod(item)}
               data-testid={`button-period-${item}`}
               className={`h-8 rounded px-3 text-sm font-medium motion-safe:transition-colors ${
-                period === item ? 'bg-card text-primary ring-1 ring-inset ring-border' : 'text-muted-foreground hover:bg-muted'
+                !customPeriodActive && period === item ? 'bg-card text-primary ring-1 ring-inset ring-border' : 'text-muted-foreground hover:bg-muted'
               }`}
             >
               {item}
             </button>
           ))}
         </div>}
+        {area !== 'qdrant' && customPeriod}
 
         {/* Dynamic Bucket Selector */}
         {area !== 'qdrant' && setBucket && (

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ApiError, getMetricCatalog, getCatalogSeries, type Environment, type Period } from '@/lib/api';
+import { ApiError, getMetricCatalog, getCatalogSeries, type CalendarRange, type Environment, type Period } from '@/lib/api';
 import { environmentNames, formatSampleTime, metricTitle, readableLabel, sampleValue } from './metricPresentation';
 import { ApexChart } from './ApexChart';
 import { CollectionStatus } from './CollectionStatus';
 import { useAsyncPoll } from '@/lib/useMetrics';
 
-type Props = { env: Environment; period: Period; onSamples?: () => void };
+type Props = { env: Environment; period: Period; range?: CalendarRange; periodLabel?: string; onSamples?: () => void };
 type Catalog = Awaited<ReturnType<typeof getMetricCatalog>>;
 
 function message(error: unknown) {
@@ -13,7 +13,7 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : 'Falha ao consultar o Cloud Monitoring.';
 }
 
-export function ProjectTelemetry({env, period, onSamples}: Props) {
+export function ProjectTelemetry({env, period, range, periodLabel, onSamples}: Props) {
   const [catalog, setCatalog] = useState<Catalog>();
   const [selected, setSelected] = useState('');
   const [error, setError] = useState('');
@@ -50,13 +50,16 @@ export function ProjectTelemetry({env, period, onSamples}: Props) {
         localStorage.setItem('gcp.pin.' + catalog.project + '.' + env, e.target.value);
       }}>{selected && !catalog.metrics.some(m => m.type === selected) && <option value={selected}>{metricTitle(selected)}</option>}{catalog.metrics.map(m => <option key={m.type} value={m.type}>{metricTitle(m.type, m.name)}</option>)}</select>
     </label> : <p>Nenhum descritor ativo nesta página do catálogo.</p>)}
-    {selected && <Reading key={JSON.stringify([env, selected, period])} env={env} period={period} metric={selected} onSamples={onSamples} name={catalog?.metrics.find(m => m.type === selected)?.name} project={catalog?.project} />}
+    {selected && <Reading key={JSON.stringify([env, selected, period, range?.startTime, range?.endTime])}
+      env={env} period={period} range={range} periodLabel={periodLabel} metric={selected}
+      onSamples={onSamples} name={catalog?.metrics.find(m => m.type === selected)?.name} project={catalog?.project} />}
   </section>;
 }
 
-function Reading({env, period, metric, name, project, onSamples}: Props & {metric: string; name?: string; project?: string}) {
+function Reading({env, period, range, periodLabel, metric, name, project, onSamples}: Props & {metric: string; name?: string; project?: string}) {
   const { data: page, ...result } = useAsyncPoll(
-    signal => getCatalogSeries(env, period, metric, null, signal), 60_000, [env, period, metric],
+    signal => getCatalogSeries(env, period, metric, null, signal, range), 60_000,
+    [env, period, metric, range?.startTime, range?.endTime],
   );
   useEffect(() => {
     if (page?.series.some(series => series.points.length)) onSamples?.();
@@ -75,7 +78,7 @@ function Reading({env, period, metric, name, project, onSamples}: Props & {metri
   return <div className="mt-4 space-y-4 border-t pt-4 text-sm">
     <div>
       <h3 className="text-base font-semibold">{title}</h3>
-      <p className="mt-1 text-muted-foreground">{environmentNames[env]} · Últimas {period}{location && ` · ${location}`}</p>
+      <p className="mt-1 text-muted-foreground">{environmentNames[env]} · {periodLabel && range ? periodLabel : `Últimas ${period}`}{location && ` · ${location}`}</p>
     </div>
     <CollectionStatus {...result} hasData={Boolean(last)} observedAt={page.end} timeLabel="Fim da janela consultada"
       detail={result.error ? message(result.error) : undefined} />

@@ -400,11 +400,11 @@ def test_saved_rule_controls_cloud_alerts(client):
     assert client.get("/api/v1/audit-logs").json()[0]["user_id"] == "admin@example.com"
 
 
-@pytest.mark.parametrize("email, role", [("viewer@dashboard", "VIEW_ONLY"), ("admin@dashboard", "INFRA_ADMIN")])
-def test_temporary_login_without_config(monkeypatch, email, role):
-    for profile in ("VIEW_ONLY", "INFRA_ADMIN"):
-        for field in ("TOKEN", "EMAIL"):
-            monkeypatch.delenv(f"DASHBOARD_{profile}_{field}", raising=False)
-    client = TestClient(app)
-    assert client.get("/api/v1/session", auth=(email, "123")).json() == {"email": email, "role": role}
-    assert client.get("/api/v1/session", auth=(email, "incorrect")).status_code == 401
+@pytest.mark.parametrize("email", ["viewer@dashboard", "admin@dashboard"])
+def test_new_database_has_no_default_account(email):
+    client = TestClient(app, base_url="https://testserver")
+    response = client.post("/api/v1/session", json={"email": email, "password": "123"},
+                           headers={"X-Dashboard-Session": "1"})
+    assert response.status_code == 401
+    assert client.get("/api/v1/session", auth=(email, "123")).status_code == 401
+    assert client.get("/api/v1/accounts", headers={"Authorization": "Bearer test-admin"}).json() == []
