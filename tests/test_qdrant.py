@@ -59,6 +59,7 @@ def test_qdrant_routes_return_only_collection_metrics(monkeypatch):
     path = "/api/v1/qdrant/metrics"
     assert api.get(path + "/collection").status_code == 401
     summary = api.get(path, params={"env": "STAGING"}, headers=headers).json()
+    assert summary["technical_source"] == "qdrant"
     assert summary["collections"] == 1
     assert summary["collection_names"] == ["minha coleção"]
     assert summary["observed_at"].endswith("Z")
@@ -68,6 +69,7 @@ def test_qdrant_routes_return_only_collection_metrics(monkeypatch):
     detail = response.json()
     assert detail.pop("observed_at").endswith("Z")
     assert detail == {
+        "technical_source": "qdrant",
         "name": "minha coleção", "status": "yellow", "optimizer_status": "ok",
         "points_count": 30, "indexed_vectors_count": 0, "segments_count": None,
         "shard_number": 2, "replication_factor": 1, "indexed_payload_fields": 1,
@@ -104,6 +106,7 @@ rest_responses_duration_seconds_sum{endpoint="/collections/{name}/points/query",
     result = api.get(path, headers={"Authorization": "Bearer test-viewer"})
     assert result.status_code == 200
     sample = result.json()
+    assert sample["technical_source"] == "qdrant"
     assert sample["responses"] == 4
     assert sample["average_latency_ms"] == pytest.approx(50)
     assert sample["observed_at"].endswith("Z")

@@ -1,36 +1,42 @@
 import { lazy, Suspense } from 'react';
+import { formatSampleNumber, formatSampleTime, unitLabel } from './metricPresentation';
 import { useTheme } from '@/components/theme-provider';
 import ptBR from 'apexcharts/dist/locales/pt-br.json';
 const Chart = lazy(() => import('react-apexcharts'));
 import type { ApexOptions } from 'apexcharts';
 
-type Props = {
+export type ChartSeries = { name: string; unit?: string; values: (number | null)[] };
+
+export type ChartProps = {
   labels: string[];
   timestamps?: number[];
-  series: { name: string; values: (number | null)[] }[];
+  series: ChartSeries[];
+  description?: string;
   compact?: boolean;
   type?: 'line' | 'area' | 'bar';
   stacked?: boolean;
   zoomable?: boolean;
 };
 
-const sampleTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'UTC' });
 const axisValue = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
-const tooltipValue = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
-const formatTooltipTime = (time: number) => `${sampleTime.format(time)} UTC`;
+export const chartUnitLabel = unitLabel;
+const formatTooltipTime = (time: number) => `${formatSampleTime(new Date(time).toISOString())} UTC`;
 const formatTooltipValue = (value: number | null) =>
-  value == null || !Number.isFinite(value) ? 'Sem amostra' : tooltipValue.format(value);
+  value == null || !Number.isFinite(value) ? 'Sem amostra' : formatSampleNumber(value);
 
 export function chartSeriesColor(index: number) {
   const token = `chart-${index % 5 + 1}`;
   return `var(--color-${token}, hsl(var(--${token})))`;
 }
 
-export function ApexChart({ labels, timestamps, series, compact = false, type = 'area', stacked = false, zoomable = false }: Props) {
+export function ApexChart({ labels, timestamps, series, description, compact = false, type = 'area', stacked = false, zoomable = false }: ChartProps) {
   const { theme } = useTheme();
   const effectiveTheme = theme === 'system'
     ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
     : theme;
+
+  const unit = series[0]?.unit;
+  const valueLabels = { style: { fontSize: '11px', fontFamily: 'var(--app-font-sans)' }, formatter: axisValue.format };
 
   const options: ApexOptions = {
     chart: {
@@ -49,7 +55,7 @@ export function ApexChart({ labels, timestamps, series, compact = false, type = 
       },
       animations: { enabled: false },
       sparkline: { enabled: compact }, parentHeightOffset: 0,
-      accessibility: { enabled: !compact, keyboard: { enabled: !compact } },
+      accessibility: { enabled: !compact, description, keyboard: { enabled: !compact } },
       fontFamily: 'var(--app-font-sans)', foreColor: 'hsl(var(--muted-foreground))',
     },
     theme: { mode: effectiveTheme },
@@ -70,13 +76,17 @@ export function ApexChart({ labels, timestamps, series, compact = false, type = 
       axisBorder: { show: false }, axisTicks: { show: false },
       crosshairs: { stroke: { color: 'hsl(var(--muted-foreground) / 0.55)', width: 1, dashArray: 4 } },
     },
-    yaxis: { show: !compact, labels: { style: { fontSize: '11px', fontFamily: 'var(--app-font-sans)' }, formatter: axisValue.format } },
+    yaxis: compact ? { show: false } : { labels: valueLabels, title: { text: unit ? chartUnitLabel(unit) : undefined } },
     tooltip: {
       theme: effectiveTheme, x: {
         show: true,
         ...(timestamps ? { formatter: formatTooltipTime } : {}),
       },
-      y: { formatter: formatTooltipValue },
+      y: { formatter: (value, options) => {
+        const unit = options ? series[options.seriesIndex]?.unit : undefined;
+        return value == null || !Number.isFinite(value) || !unit
+          ? formatTooltipValue(value) : `${formatTooltipValue(value)}${unit === '%' ? '' : ' '}${chartUnitLabel(unit)}`;
+      } },
     },
     legend: { show: zoomable && series.length > 1 },
     markers: { size: series.some(line => line.values.filter(value => value !== null).length === 1) ? 3 : 0, hover: { size: 4 } },

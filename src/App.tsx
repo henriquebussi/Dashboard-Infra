@@ -1,22 +1,25 @@
-import { type ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ThemeProvider } from '@/components/theme-provider';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import NotFound from '@/pages/not-found';
-import Dashboard from '@/pages/dashboard';
 import Login from '@/pages/login';
 import {
   Redirect,
   Route,
   Switch,
   useLocation,
+  useSearch,
   Router as WouterRouter,
 } from 'wouter';
 
+const Dashboard = lazy(() => import('@/pages/dashboard'));
+
 function ProtectedRoute({ children }: { children: ReactNode }) {
   const { user, offlineDemo } = useAuth();
-  if (!user && !offlineDemo) return <Redirect to="/login" />;
+  const search = useSearch();
+  if (!user && !offlineDemo) return <Redirect replace to={search ? `/login?${search}` : "/login"} />;
   return <>{children}</>;
 }
 
@@ -29,7 +32,9 @@ function Router() {
         <Route path="/login" component={Login} />
         <Route path="/">
           <ProtectedRoute>
-            <Dashboard />
+            <Suspense fallback={<p role="status" className="p-6">Carregando painel…</p>}>
+              <Dashboard />
+            </Suspense>
           </ProtectedRoute>
         </Route>
         <Route component={NotFound} />

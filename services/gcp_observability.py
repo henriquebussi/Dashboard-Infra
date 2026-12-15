@@ -20,6 +20,13 @@ REVISION = 'resource.type="cloud_run_revision"'
 HISTORY_DAYS = (7, 30, 90)
 
 
+def http_response_class(label: str) -> str:
+    value = label.lower()
+    if len(value) == 3 and value[0] in "12345" and value[1:] in {"00", "xx"}:
+        return value[0] + "xx"
+    return ""
+
+
 def read_points(client, project, interval, metric, filters, seconds, aligner, groups):
     request = {
         "name": f"projects/{project}",
@@ -63,7 +70,7 @@ def read_traffic(client, project, interval, filters, history=False):
     ):
         labels = series.resource.labels
         service = labels["location"], labels["service_name"]
-        key = instant if history else (instant, series.metric.labels.get("response_code_class", "").lower())
+        key = instant if history else (instant, http_response_class(series.metric.labels.get("response_code_class", "")))
         readings[service][key] += value
     return readings
 
@@ -116,7 +123,7 @@ def read_checks(client, uptime_client, project, interval, filters, check_map):
     return checks, counts, unlinked
 
 
-def traffic_stats(points, minutes):
+def traffic_stats(points):
     if points is None:
         return TrafficObservation(state=State.UNAVAILABLE)
     if not points:
@@ -125,11 +132,14 @@ def traffic_stats(points, minutes):
     statuses = Counter()
     for (instant, status), count in points.items():
         rounded_minutes[instant] += count
-        statuses[status] += count
+        statuses[http_response_class(status)] += count
     total = sum(statuses.values())
-    classified = all(status in {"1xx", "2xx", "3xx", "4xx", "5xx"} for status in statuses)
+    classified_requests = sum(statuses[status] for status in ("1xx", "2xx", "3xx", "4xx", "5xx"))
+    classified = classified_requests == total
     return TrafficObservation(
-        state=State.OBSERVED, requests=total, mean_per_minute=total / minutes,
+        state=State.OBSERVED, requests=total, mean_per_minute=total / len(rounded_minutes),
+        observed_minutes=len(rounded_minutes), classified_requests=classified_requests,
+        last_sample_at=max(rounded_minutes),
         peak_per_minute=max(rounded_minutes.values()),
         errors_4xx=statuses["4xx"] if classified else None,
         errors_5xx=statuses["5xx"] if classified else None,
@@ -146,13 +156,13 @@ def trend_stats(points, end):
             continue
         middle = end - timedelta(days=days)
         start = middle - timedelta(days=days)
-        # Require observations at both edges of each comparison window.
-        if not all(edge in points for edge in (start + timedelta(days=1), middle, middle + timedelta(days=1), end)):
-            output.append(TrafficTrend(days=days, state=State.NO_DATA))
+        observed_days = sum(start + timedelta(days=day) in points for day in range(1, 2 * days + 1))
+        if observed_days != 2 * days:
+            output.append(TrafficTrend(days=days, state=State.NO_DATA, observed_days=observed_days))
             continue
         current = sum(count for instant, count in points.items() if middle < instant <= end)
         previous = sum(count for instant, count in points.items() if start < instant <= middle)
-        output.append(TrafficTrend(days=days, state=State.OBSERVED, current=current, previous=previous,
+        output.append(TrafficTrend(days=days, state=State.OBSERVED, observed_days=observed_days, current=current, previous=previous,
                                   percent=100 * (current - previous) / previous if previous else None))
     return output
 
@@ -166,6 +176,7 @@ def availability_stats(checks, counts):
     probes = passed + sum(counts[check][1] for check in checks)
     return AvailabilityObservation(
         state=State.OBSERVED if probes else State.NO_DATA, configured_checks=len(checks),
+        observed_checks=sum(bool(sum(counts[check])) for check in checks),
         passed=passed if probes else None, probes=probes if probes else None,
         percent=100 * passed / probes if probes else None,
     )
@@ -191,7 +202,6 @@ async def collect(run, start, end, scope, warning, filters):
     scoped_checks = {check: service for check, service in checks.items() if service in services}
     combined_traffic, combined_history = Counter(), Counter()
     rows = []
-    minutes = (end - start).total_seconds() / 60
     for region, service in sorted(services):
         key = region, service
         points = traffic.get(key, {}) if traffic is not None else None
@@ -199,17 +209,21 @@ async def collect(run, start, end, scope, warning, filters):
         combined_traffic.update(points or {})
         combined_history.update(historical or {})
         rows.append(ServiceObservation(
-            region=region, service=service, traffic=traffic_stats(points, minutes),
+            region=region, service=service, traffic=traffic_stats(points),
             growth=trend_stats(historical, history_end),
             availability=availability_stats(
                 [check for check, target in scoped_checks.items() if target == key] if uptime is not None else None,
                 counts,
             ),
         ))
+    if history:
+        common_days = set.intersection(*(set(points) for points in history.values()))
+        combined_history = {day: combined_history[day] for day in common_days}
     return GCPObservability(
+        collected_at=datetime.now(timezone.utc),
         start=start, end=end, history_end=history_end, scope=scope, warning=warning, unlinked_checks=unlinked,
         services=rows, total=ServiceObservation(
-            traffic=traffic_stats(combined_traffic if traffic is not None else None, minutes),
+            traffic=traffic_stats(combined_traffic if traffic is not None else None),
             growth=trend_stats(combined_history if history is not None else None, history_end),
             availability=availability_stats(list(scoped_checks) if uptime is not None else None, counts),
         ),

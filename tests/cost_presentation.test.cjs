@@ -78,7 +78,7 @@ for (const [section, metricId] of [['cloud', 'cost'], ['tokens', 'model-cost']])
     const rendered = text(render(metric));
     assert.match(rendered, /Indisponível/);
     assert.match(rendered, /Billing source is not configured/);
-    assert.doesNotMatch(rendered, /\$0|GCP Live|Estimated/);
+    assert.doesNotMatch(rendered, /\$0|GCP real|Estimado/);
     assert.equal(chartCalls.length, 0);
   });
 }
@@ -89,10 +89,10 @@ test('available estimated scalar keeps provenance and rule without synthetic his
   assert.equal(metric.value, '$12');
   assert.equal(metric.series.length, 0);
   const rendered = text(render(metric));
-  assert.match(rendered, /Estimated/);
+  assert.match(rendered, /Estimado/);
   assert.match(rendered, /Explicit estimate rule/);
   assert.match(rendered, /Sem histórico disponível/);
-  assert.doesNotMatch(rendered, /GCP Live/);
+  assert.doesNotMatch(rendered, /GCP real/);
   assert.equal(chartCalls.length, 0);
 });
 
@@ -105,12 +105,12 @@ test('explicitly available zero remains a zero and retains supplied real history
   assert.equal(chartCalls[0].series[0].values[0], 0);
 });
 
-test('demonstration costs retain their dataset and explicit Demo badge', () => {
+test('demonstration costs retain their dataset and explicit simulation badge', () => {
   const metric = mock.sections.find(s => s.id === 'cloud').metrics.find(m => m.id === 'cost');
   const copy = JSON.stringify(metric);
   const rendered = text(render(metric));
-  assert.match(rendered, /Demo/);
-  assert.match(rendered, /\$18,426/);
+  assert.match(rendered, /Simulado/);
+  assert.match(rendered, /\$18\.426/);
   assert.equal(chartCalls.length, 1);
   assert.equal(JSON.stringify(metric), copy);
 });
@@ -142,8 +142,8 @@ test('root demo provenance overrides default gcp readings and never enters Real 
   assert.equal(metric.source, 'demo');
   assert.equal(metric.label, 'Custo estimado');
   const rendered = text(render(metric));
-  assert.match(rendered, /Demo/);
-  assert.doesNotMatch(rendered, /GCP Live/);
+  assert.match(rendered, /Simulado/);
+  assert.doesNotMatch(rendered, /GCP real/);
 
   const { sanitizeRealSections } = load('src/features/dashboard/dashboardScope.ts', { './mock-data': mock });
   const real = sanitizeRealSections(mappedSections)[0].metrics.find(m => m.id === 'cost');
@@ -152,7 +152,7 @@ test('root demo provenance overrides default gcp readings and never enters Real 
   assert.equal(real.value, 'Indisponível');
   assert.equal(real.resources.length, 0);
   const realRendered = text(render(real));
-  assert.doesNotMatch(realRendered, /\$18|GCP Live|Demo/);
+  assert.doesNotMatch(realRendered, /\$18|GCP real|Simulado/);
   assert.equal(chartCalls.length, 0);
 });
 
@@ -220,7 +220,7 @@ test('slow-query readings identify Cloud Logging and keep the reference period v
     .find(section => section.id === 'database').metrics.find(metric => metric.provider === 'Cloud Logging');
   const rendered = text(render(metric));
   assert.match(rendered, /Cloud Logging/);
-  assert.match(rendered, /Período\s+24h/);
+  assert.match(rendered, /Período\s+24 horas/);
   assert.doesNotMatch(rendered, /Cloud Monitoring/);
 });
 
@@ -362,4 +362,59 @@ test('real processing chart keeps queued and running jobs separate and preserves
     ['Tarefas na fila', [0, null]],
     ['Tarefas em execução', [null, 3]],
   ]);
+});
+
+test('availability precision preserves a drop below 100 and a measured zero', () => {
+  assert.equal(overview.formatAvailabilityPercent(99.96), '99,96%');
+  assert.equal(overview.formatAvailabilityPercent(99.99999), '<100%');
+  assert.equal(overview.formatAvailabilityPercent(100), '100%');
+  assert.equal(overview.formatAvailabilityPercent(0), '0%');
+  assert.equal(overview.availabilityScope('cloudsql.googleapis.com/database/up'), 'Cloud SQL');
+});
+
+test('local costs preserve currency, fractions and cache provenance', () => {
+  const reading = inputReading({ technical_source: 'internal-server', unit: 'BRL',
+    current_value: 0.015, cost: { currency: 'BRL', amount: 0.015 }, available: true, source: 'cache', reason: null });
+  const metric = mapped(reading);
+  assert.equal(metric.technicalSource, 'internal-server');
+  assert.equal(metric.monitoredService, undefined);
+  assert.equal(metric.source, 'cache');
+  assert.equal(metric.value, 'R$0,015');
+  assert.equal(mapped({ ...reading, cost: { currency: 'BRL', amount: null } }).value, 'Indisponível');
+  assert.equal(mapped({ ...reading, source: 'estimated' }).value, 'Indisponível');
+  assert.equal(mapped({ ...reading, cost: { currency: 'USD', amount: 0.015 } }).value, 'Indisponível');
+});
+
+test('pt-BR dates, intervals and technical units preserve the measurement', () => {
+  const presentation = load('src/features/dashboard/metricPresentation.ts');
+  assert.equal(presentation.formatSampleTime('2026-12-15T23:30:00-03:00'), '16/12/2026, 02:30:00');
+  assert.equal(presentation.periodNames['7d'], '7 dias');
+  assert.equal(presentation.bucketNames['5m'], '5 min');
+  assert.equal(presentation.unitLabel('queries/sec'), 'consultas/s');
+  assert.equal(presentation.unitLabel('GiBy/s'), 'GiBy/s');
+  assert.equal(overview.formatMetricValue(inputReading({available:true, source:'gcp', current_value:222, unit:'s'})), '3 min 42 s');
+});
+
+test('unfiltered demo cards match overview with localized numbers and durations', () => {
+  const scope = load('src/features/dashboard/dashboardScope.ts', { './mock-data': mock });
+  const resources = scope.getScopedResources('Produção', scope.ALL_SERVICES, '');
+  for (const section of mock.sections) {
+    const visible = scope.getScopedSection(section, scope.ALL_SERVICES, resources);
+    for (const item of visible.metrics) assert.equal(item.value, section.metrics.find(m => m.id === item.id).value);
+  }
+  const items = mock.sections.flatMap(section => section.metrics);
+  assert.equal(items.find(m => m.id === 'processing-time').value, '3 min 42 s');
+  assert.equal(items.find(m => m.id === 'cpu').change, '+5,2%');
+  assert.equal(items.find(m => m.id === 'availability').value, '99,96%');
+});
+
+test('sheet preview and chart samples share precision, units and UTC without parsing categories', () => {
+  const { sampleLabel, formatSampleNumber, unitLabel } = load('src/features/dashboard/metricPresentation.ts');
+  assert.equal(sampleLabel('2026-12-15T22:15:00-03:00'), '16/12/2026, 01:15:00 UTC');
+  for (const label of ['01', '12:00', '2026-12-15', '2026-13-40T00:00:00Z']) assert.equal(sampleLabel(label), label);
+  assert.equal(formatSampleNumber(99.9999), '99,9999');
+  assert.equal(formatSampleNumber(0.00001), '0,00001');
+  assert.equal(formatSampleNumber(0), '0');
+  assert.equal(formatSampleNumber(2418.25), '2.418,25');
+  assert.equal(unitLabel('jobs/h'), 'tarefas/h');
 });

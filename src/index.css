@@ -41,6 +41,7 @@
 
   --color-warning: hsl(var(--warning));
   --color-danger: hsl(var(--danger));
+  --color-estimated: hsl(var(--estimated));
 
   --color-chart-1: hsl(var(--chart-1));
   --color-chart-2: hsl(var(--chart-2));
@@ -108,15 +109,16 @@
   --accent-foreground: 153 48% 23%;
   --destructive: 2 67% 48%;
   --destructive-foreground: 0 0% 100%;
-  --input: 150 8% 55%;
+  --input: 150 8% 45%;
   --ring: 153 52% 25%;
   --warning: 34 88% 28%;
   --danger: 3 60% 43%;
   --chart-1: 153 52% 25%;
   --chart-2: 191 42% 42%;
-  --chart-3: 42 74% 53%;
-  --chart-4: 2 67% 54%;
-  --chart-5: 264 24% 58%;
+  --chart-3: 42 76% 35%;
+  --chart-4: 2 67% 49%;
+  --chart-5: 264 24% 49%;
+  --estimated: 264 36% 33%;
 
   --app-font-sans: system-ui, 'Segoe UI', sans-serif;
   --app-font-serif: Georgia, serif;
@@ -235,7 +237,7 @@
   --destructive-foreground: 0 0% 100%;
 
   /* Used as the border around inputs. Dark mode: Should be a border that is light enough to have high contrast when rendered on a --card background. More contrast than standard --border */
-  --input: 150 8% 47%;
+  --input: 150 8% 56%;
   --ring: 149 46% 64%;
   --warning: 38 83% 71%;
   --danger: 4 82% 77%;
@@ -244,6 +246,7 @@
   --chart-3: 42 74% 60%;
   --chart-4: 2 67% 60%;
   --chart-5: 264 24% 68%;
+  --estimated: 264 39% 81%;
 
   --shadow-2xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0);
   --shadow-xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0);
@@ -292,7 +295,25 @@
   }
 }
 
+/* Keep keyboard focus visible across native controls, tabs and portalled dialogs. */
+:is(.dashboard-page, .dashboard-dialog) :is(button, a, summary, input, select, textarea, [tabindex]):focus-visible,
+.dashboard-dialog label:focus-within input[type="date"] {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+:is(.dashboard-page, .dashboard-dialog) :is([role="tab"], [role="tabpanel"], [role="region"], .apexcharts-toolbar button):focus-visible {
+  outline-offset: -2px;
+}
+
 /* Match ApexCharts overlays to the surface that contains the plot. */
+.dashboard-chart .apexcharts-xaxis-label,
+.dashboard-chart .apexcharts-yaxis-label,
+.dashboard-chart .apexcharts-yaxis-title-text {
+  fill: hsl(var(--muted-foreground));
+}
+
 .dashboard-chart .apexcharts-canvas .apexcharts-tooltip {
   --apx-tt-bg: hsl(var(--popover));
   --apx-tt-border: hsl(var(--border));

@@ -1,3 +1,4 @@
+import { environmentNames, formatSampleTime, periodNames } from './metricPresentation';
 import { useAuth } from '@/lib/auth';
 import { useEffect, useState, type FormEvent } from 'react';
 import { CalendarDays, Download } from 'lucide-react';
@@ -110,7 +111,7 @@ export function PerformanceReports({ environment, period }: Pick<ReportScheduleI
         Gere ou agende por e-mail um relatório de métricas reais do ambiente selecionado.
       </DialogDescription>
       {deliveryConfigured === false && <p role="status" className="mb-3 text-sm text-warning">
-        Envio pausado. Os agendamentos ficam na fila até que o SMTP seja configurado no backend.
+        Envio pausado. Os agendamentos ficam na fila até que o SMTP seja configurado no servidor.
       </p>}
       <form onSubmit={create} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <label className="text-sm">Destinatário
@@ -164,9 +165,9 @@ export function PerformanceReports({ environment, period }: Pick<ReportScheduleI
       {!schedulesError && schedules?.length === 0 && <p className="text-sm text-muted-foreground">Nenhum agendamento cadastrado.</p>}
       <ul className="divide-y divide-border">
         {schedules?.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-          <span className="min-w-0 flex-1 wrap-anywhere">{item.recipient} · {frequencyLabels[item.frequency]} · {item.environment} · {item.period} · {item.format.toUpperCase()}
+          <span className="min-w-0 flex-1 wrap-anywhere">{item.recipient} · {frequencyLabels[item.frequency]} · {environmentNames[item.environment]} · {periodNames[item.period]} · {item.format.toUpperCase()}
             <span className="block text-xs text-muted-foreground">
-              {deliveryConfigured === false ? 'Envio pausado' : `Próximo envio ${new Date(item.next_run).toLocaleString('pt-BR')}`}
+              {deliveryConfigured === false ? 'Envio pausado' : `Próximo envio ${formatSampleTime(item.next_run)} UTC`}
               {' · '}{item.last_status ? deliveryLabels[item.last_status as keyof typeof deliveryLabels] ?? item.last_status : 'Pendente'}
             </span>
           </span>

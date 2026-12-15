@@ -180,7 +180,7 @@ test('explorer environment key remounts catalog, isolating selections and cursor
   assert.equal(child().props.env, 'DEV');
 });
 
-for (const [status, message] of [[403, /Acesso negado/], [503, /Falha de conexão/]]) {
+for (const [status, message] of [[403, /Acesso negado/], [429, /Cota de leitura/], [500, /HTTP 500/], [503, /Falha de conexão/]]) {
   test(`HTTP ${status} has distinct error state and retry clears stale errors`, async () => {
     let calls = 0;
     const h = harness('Series', { getCatalogSeries: () => Promise.resolve().then(() => {
@@ -294,4 +294,23 @@ test('polling marks retained data stale after failure and clears it on scope cha
   assert.equal(h.tree.data, 'DEV');
   assert.equal(h.tree.stale, false);
   h.unmount();
+});
+
+test('explorer reuses the project active catalog and fetches subsequent pages independently', async () => {
+  const calls = [];
+  const api = { getMetricCatalog: async (env, active, signal, token = '') => {
+    calls.push([env, active, token]);
+    return { project: 'dev', metrics: [], next_page_token: token ? '' : 'more' };
+  }};
+  const data = await api.getMetricCatalog('DEV', true);
+  const h = harness('Catalog', api, { env: 'DEV', period: '7d', firstPage: { data, error: null } });
+  await h.flush();
+  assert.equal(calls.length, 1);
+  button(h, /Próxima página/).props.onClick(); h.render(); await h.flush();
+  assert.deepEqual(calls[1], ['DEV', true, 'more']);
+  button(h, /Voltar ao início/).props.onClick(); h.render(); await h.flush();
+  assert.equal(calls.length, 2);
+  nodes(h.tree).find(n => n.type === 'input' && n.props.type === 'checkbox').props.onChange({target:{checked:false}});
+  h.render(); await h.flush();
+  assert.deepEqual(calls[2], ['DEV', false, '']);
 });

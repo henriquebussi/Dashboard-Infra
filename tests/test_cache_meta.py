@@ -170,3 +170,37 @@ def test_same_named_resource_in_two_projects_is_discovered_separately():
         inventory.record_series_labels("cloud", "cpu", {"instance_name": "worker"}, env, project)
     assert len(inventory.get_resources()) == 2
     assert len(inventory.get_resources(env=Environment.DEV)) == 1
+
+
+def test_overview_reading_shares_concurrent_windows_and_reuses_cached_result(monkeypatch):
+    service = CachedGCPMetricsService("test-project", MemoryCache())
+    calls = []
+
+    async def query(**kwargs):
+        calls.append((kwargs["start_time"], kwargs["end_time"]))
+        await asyncio.sleep(0)
+        return [MetricSeries(
+            metric_type=kwargs["metric_type"], category="storage", metric_name="total_usage",
+            unit="By", points=[MetricPoint(kwargs["start_time"], 1024 ** 3)],
+        )]
+
+    monkeypatch.setattr(service._gcp, "query_metric", query)
+    filters = DashboardFilterParams(time_period=TimePeriod.ONE_HOUR, environment=Environment.PROD)
+
+    def read():
+        return service.get_reading_for_definition(
+            METRIC_DEFINITIONS["storage.total_usage"], filters, "test-project", Environment.PROD,
+        )
+
+    async def exercise():
+        first, second = await asyncio.gather(read(), read())
+        assert first.source == second.source == "gcp"
+        assert len(calls) == 2
+        assert calls[0][0] == calls[1][1]
+        cached = await read()
+        assert cached.source == "cache"
+        assert cached.technical_source == "gcp"
+        assert cached.current_value == first.current_value
+        assert len(calls) == 2
+
+    asyncio.run(exercise())

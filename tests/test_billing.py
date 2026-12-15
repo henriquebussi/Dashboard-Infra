@@ -26,6 +26,8 @@ def test_missing_billing_is_unavailable_without_external_calls(metric_id, enviro
     assert not reading.available
     assert reading.source == 'unavailable'
     assert reading.unit == 'USD'
+    assert reading.technical_source == "gcp"
+    assert reading.model_dump(mode="json")["cost"] == {"currency": "USD", "amount": None}
     assert 'não configurada' in reading.reason
     assert 'não implementada' in reading.reason
     assert not reading.time_series
@@ -59,3 +61,31 @@ def test_unavailable_cost_is_distinct_from_measured_zero_in_exports():
     cost.available = True
     rows = csv.reader(io.StringIO(export_metrics_report(payload, "csv")[0].decode("utf-8-sig")))
     assert float(next(row for row in rows if "Estimated Cost Usd" in row)[3]) == 0
+
+
+def test_cost_contract_keeps_currency_zero_and_technical_origin():
+    from schemas import MetricReading
+
+    reading = MetricReading(technical_source="internal-server", source="cache", current_value=0, unit="BRL")
+    data = reading.model_dump(mode="json")
+    assert data["technical_source"] == "internal-server"
+    assert data["source"] == "cache"
+    assert data["cost"] == {"currency": "BRL", "amount": 0}
+    reading.source = "estimated"
+    assert reading.cost.amount is None
+    reading.reason = "2 kWh × R$ 0,50"
+    reading.current_value = 1
+    assert reading.cost.amount == 1
+    reading.available = False
+    assert reading.cost.amount is None
+    assert MetricReading(current_value=0, unit="ms").cost is None
+
+
+def test_technical_source_cannot_replace_provenance():
+    from pydantic import ValidationError
+    from schemas import MetricReading
+
+    with pytest.raises(ValidationError):
+        MetricReading(current_value=0, unit="USD", source="aws")
+    with pytest.raises(ValidationError):
+        MetricReading(current_value=0, unit="BRL", technical_source="internal-server")

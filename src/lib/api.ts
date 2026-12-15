@@ -72,7 +72,7 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export async function downloadSnapshot(format: string, snapshot: {
   title: string; scope: string; statistics: {
-    name: string; value: string; unit: string; source: string;
+    name: string; value: string; unit: string; source: string; context?: string;
     points: {label: string; value: number}[];
   }[];
 }) {
@@ -106,8 +106,14 @@ export interface TimeSeriesPoint {
   labels: Record<string, string>;
 }
 
+export type TechnicalSource = 'internal-server' | 'qdrant' | 'gcp' | 'local-tokens' | 'aws';
+export type MetricProvenance = 'gcp' | 'cache' | 'demo' | 'estimated' | 'unavailable';
+export type CostValue = { currency: 'USD' | 'BRL'; amount: number | null };
+
 /** Metric reading returned by the aggregated overview endpoint. */
 export interface MetricReadingDto {
+  technical_source?: TechnicalSource;
+  cost?: CostValue | null;
   current_value: number;
   unit: string;
   status: 'HEALTHY' | 'WARNING' | 'CRITICAL';
@@ -118,7 +124,7 @@ export interface MetricReadingDto {
   max_value?: number | null;
   avg_value?: number | null;
   available?: boolean;
-  source?: 'gcp' | 'cache' | 'demo' | 'unavailable' | 'estimated';
+  source?: MetricProvenance;
   reason?: string | null;
   bucket_seconds?: number | null;
   gcp_metric_types?: string[];
@@ -285,8 +291,15 @@ export interface OverviewResponse {
   tokens: OverviewCategory;
   sla: OverviewCategory;
   active_alerts: OverviewAlert[];
-  data_source?: 'gcp' | 'cache' | 'demo' | 'unavailable' | 'estimated';
+  data_source?: MetricProvenance;
   generated_at?: string;
+  monitoring_summary?: {
+    health: 'HEALTHY' | 'WARNING' | 'CRITICAL' | 'NO_COVERAGE';
+    observed: number;
+    total: number;
+    failed: number;
+    collection: 'complete' | 'partial' | 'no_samples' | 'failed' | 'demo';
+  };
   bucket_seconds?: number;
   environment_scope?: string | null;
   warnings?: string[];
@@ -481,16 +494,19 @@ export function getCatalogSeries(env: Environment, period: Period, type: string,
   return apiFetch<CatalogPage>(`/gcp/catalog/series?${params}`, { signal });
 }
 
-export interface QdrantCollections {
-  provider: string;
-  collections: number;
-  collection_names: string[];
+interface QdrantObservation {
+  technical_source: 'qdrant';
   observed_at: string;
 }
 
-export interface QdrantCollectionMetrics {
+export interface QdrantCollections extends QdrantObservation {
+  provider: string;
+  collections: number;
+  collection_names: string[];
+}
+
+export interface QdrantCollectionMetrics extends QdrantObservation {
   name: string;
-  observed_at: string;
   status: string | null;
   optimizer_status: string | null;
   points_count: number | null;
@@ -623,8 +639,7 @@ export function saveAccount(account: DashboardAccount, password: string, origina
   });
 }
 
-export interface QdrantPerformance {
-  observed_at: string;
+export interface QdrantPerformance extends QdrantObservation {
   responses: number;
   average_latency_ms: number | null;
 }
@@ -647,16 +662,21 @@ export type ServiceObservation = {
     rate_5xx: number | null;
     mean_per_minute: number | null;
     peak_per_minute: number | null;
+    observed_minutes?: number | null;
+    classified_requests?: number | null;
+    last_sample_at?: string | null;
   };
   availability: {
     state: ObservationState;
     configured_checks: number | null;
+    observed_checks?: number | null;
     passed: number | null;
     probes: number | null;
     percent: number | null;
   };
   growth: {
     days: number;
+    observed_days?: number | null;
     state: ObservationState;
     current: number | null;
     previous: number | null;
@@ -665,6 +685,7 @@ export type ServiceObservation = {
 };
 
 type GcpObservability = {
+  collected_at?: string | null;
   start: string;
   end: string;
   history_end: string;

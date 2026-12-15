@@ -34,7 +34,7 @@ export function assessRecommendations(
   const recommendations: Recommendation[] = [];
   for (const section of sections) {
     for (const metric of section.metrics) {
-      const base = { sectionId: section.id, section: section.id === 'database' ? 'Cloud SQL' : section.title, metric };
+      const base = { sectionId: section.id, section: section.title, metric };
       const reading = getMetricReading(overview, section.id, metric.id);
       const measured = reading?.available && Number.isFinite(reading.current_value) &&
         (metric.source === 'gcp' || metric.source === 'cache');

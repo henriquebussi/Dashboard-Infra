@@ -27,3 +27,34 @@ test('missing, impossible, reversed and future dates cannot be applied', () => {
     ['2026-12-11', '2026-12-10'], ['2026-12-11', '2026-12-12'],
   ]) assert.equal(calendarRange(from, to, now), null);
 });
+
+const urlExports = {};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/dashboardUrl.ts', 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, { exports: urlExports, require: () => exportsForTest });
+const { readDashboardUrl, setDashboardPeriod } = urlExports;
+const tabs = [{ id: 'overview' }, { id: 'qdrant' }];
+
+test('shared dates retain the original exact window and preset changes clear the custom dates', () => {
+  const params = new URLSearchParams('env=STAGING&aba=qdrant');
+  const window = {
+    from: '2026-12-10', to: '2026-12-10',
+    startTime: '2026-12-10T03:00:00.000Z', endTime: '2026-12-11T02:59:59.999Z',
+  };
+  setDashboardPeriod(params, window);
+  const read = readDashboardUrl(params, tabs, new Date('2026-12-14T00:00:00Z'));
+  assert.equal(read.activeSection, 'qdrant');
+  assert.equal(read.environment, 'Homologação');
+  assert.deepEqual({ ...read.range }, window);
+  setDashboardPeriod(params, '7d');
+  assert.equal(params.toString(), 'env=STAGING&aba=qdrant&periodo=7d');
+});
+
+test('invalid URL values safely fall back without issuing an invalid custom window', () => {
+  const params = new URLSearchParams('env=constructor&aba=unknown&periodo=custom&de=2026-11-31&ate=2026-12-01&inicio=x&fim=y');
+  const read = readDashboardUrl(params, tabs);
+  assert.equal(read.activeSection, 'overview');
+  assert.equal(read.environment, 'Produção');
+  assert.equal(read.period, '24h');
+  assert.equal(read.range, undefined);
+});

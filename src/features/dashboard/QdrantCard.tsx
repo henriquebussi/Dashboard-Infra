@@ -1,6 +1,7 @@
 import { fetchQdrantCollectionMetrics, fetchQdrantPerformance, type QdrantCollections, type QdrantCollectionMetrics, type Environment } from '@/lib/api';
 import { useAsyncPoll } from '@/lib/useMetrics';
 import { CollectionStatus } from './CollectionStatus';
+import { useId } from 'react';
 
 const POLL_MS = 60_000;
 const number = new Intl.NumberFormat('pt-BR');
@@ -19,6 +20,7 @@ const demoCollections = {
 export const qdrantDemoNames = Object.keys(demoCollections);
 
 function CollectionDetails({ env, name, demo }: { env: Environment; name: string; demo: boolean }) {
+  const stateLabel = useId();
   const { data: liveData, ...result } = useAsyncPoll(
     signal => fetchQdrantCollectionMetrics(env, name, signal), POLL_MS, [env, name], !demo,
   );
@@ -45,7 +47,7 @@ function CollectionDetails({ env, name, demo }: { env: Environment; name: string
 
   return (
     <div className="mt-3 space-y-2">
-      {!demo && <CollectionStatus {...result} hasData={Boolean(data)} observedAt={liveData?.observed_at}
+      {!demo && <CollectionStatus {...result} context="Detalhes da coleção" hasData={Boolean(data)} observedAt={liveData?.observed_at}
         detail={result.error?.message.replace(/^API \d+: /, '')} />}
       {data && (data.optimizer_status === 'error' || data.status === 'red') && (
         <p role="status" className="text-sm text-warning">
@@ -56,16 +58,18 @@ function CollectionDetails({ env, name, demo }: { env: Environment; name: string
         <dl className="grid grid-cols-2 gap-3 rounded-lg border bg-muted p-4 sm:grid-cols-3 xl:grid-cols-5">
           {rows.map(([label, value]) => (
             <div key={label} className="min-w-0">
-              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dt id={label === 'Estado da coleção' ? stateLabel : undefined} className="text-xs text-muted-foreground">{label}</dt>
               <dd className="break-words text-sm font-medium tabular-nums">
-                {typeof value === 'number' ? number.format(value) : value || 'Indisponível'}
+                {label === 'Estado da coleção' && !demo
+                  ? <span role="status" aria-labelledby={stateLabel}>{value || 'Indisponível'}</span>
+                  : typeof value === 'number' ? number.format(value) : value || 'Indisponível'}
               </dd>
             </div>
           ))}
         </dl>
       )}
       {data && <details className="rounded-lg border px-4 py-3 text-sm">
-        <summary className="cursor-pointer font-medium">Configuração da coleção</summary>
+        <summary className="cursor-pointer rounded font-medium focus-visible:outline-2 focus-visible:outline-offset-2">Configuração da coleção</summary>
         <dl className="mt-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
           {configuration.map(([label, value]) => <div key={label} className="min-w-0">
             <dt className="text-xs text-muted-foreground">{label}</dt>
@@ -100,7 +104,7 @@ export function QdrantCard({ env, name, data, demo = false, ...result }: {
       <p className="mt-2 text-sm font-medium">
         Coleções visíveis · {demo ? qdrantDemoNames.length : data ? number.format(data.collections) : '—'}
       </p>
-      {!demo && <CollectionStatus {...result} hasData={Boolean(data)} observedAt={data?.observed_at}
+      {!demo && <CollectionStatus {...result} context="Listagem de coleções" hasData={Boolean(data)} resultLabel="Listagem de coleções concluída" observedAt={data?.observed_at}
         detail={result.error?.message.replace(/^API \d+: /, '')} />}
       {data?.collections === 0 && !demo && <p className="mt-3 text-sm text-muted-foreground">Nenhuma coleção visível neste ambiente.</p>}
       {name && <CollectionDetails key={name} env={env} name={name} demo={demo} />}
@@ -119,7 +123,7 @@ function Performance({ env, demo }: { env: Environment; demo: boolean }) {
     <p className="text-xs text-muted-foreground">
       {demo ? 'Valores simulados de um processo Qdrant' : 'Fonte · Qdrant /metrics · Acumulado desde o início do processo no endpoint configurado'}
     </p>
-    {!demo && <CollectionStatus {...result} hasData={Boolean(data)} observedAt={liveData?.observed_at}
+    {!demo && <CollectionStatus {...result} context="Desempenho do Qdrant" hasData={Boolean(data)} observedAt={liveData?.observed_at}
       detail={result.error?.message.replace(/^API \d+: /, '')} />}
     {data && <dl className="grid gap-3 rounded-lg border bg-muted p-4 sm:grid-cols-2">
       <div>

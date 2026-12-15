@@ -22,7 +22,9 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    computed_field,
     field_validator,
+    field_serializer,
     model_validator,
 )
 from typing_extensions import Self
@@ -41,15 +43,22 @@ class Environment(str, Enum):
     DEV = "DEV"
 
 
-class QdrantCollections(BaseModel):
+TechnicalSource = Literal["internal-server", "qdrant", "gcp", "local-tokens", "aws"]
+MetricProvenance = Literal["gcp", "cache", "demo", "estimated", "unavailable"]
+
+
+class QdrantObservation(BaseModel):
+    technical_source: Literal["qdrant"] = "qdrant"
+    observed_at: datetime
+
+
+class QdrantCollections(QdrantObservation):
     provider: str = "Qdrant"
     collections: int
     collection_names: list[str]
-    observed_at: datetime
 
 
-class QdrantPerformance(BaseModel):
-    observed_at: datetime
+class QdrantPerformance(QdrantObservation):
     responses: int = Field(ge=0)
     average_latency_ms: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
@@ -60,9 +69,8 @@ class QdrantVectorProfile(BaseModel):
     distance: str
 
 
-class QdrantCollectionMetrics(BaseModel):
+class QdrantCollectionMetrics(QdrantObservation):
     name: str
-    observed_at: datetime
     status: str | None = None
     optimizer_status: str | None = None
     points_count: int | None = Field(default=None, ge=0, strict=True)
@@ -93,6 +101,56 @@ class MetricStatus(str, Enum):
     HEALTHY = "HEALTHY"
     WARNING = "WARNING"
     CRITICAL = "CRITICAL"
+
+
+class OperationalHealth(str, Enum):
+    HEALTHY = "HEALTHY"
+    WARNING = "WARNING"
+    CRITICAL = "CRITICAL"
+    NO_COVERAGE = "NO_COVERAGE"
+
+    @property
+    def label(self) -> str:
+        return {
+            self.HEALTHY: "Sem alertas nas leituras",
+            self.WARNING: "Atenção",
+            self.CRITICAL: "Crítica",
+            self.NO_COVERAGE: "Sem cobertura",
+        }[self]
+
+
+class MonitoringSummary(BaseModel):
+    health: OperationalHealth
+    observed: int
+    total: int
+    failed: int
+    collection: Literal["complete", "partial", "no_samples", "failed", "demo"]
+
+
+def summarize_monitoring(
+    readings: list[MetricReading], *, demo: bool = False, api_success: MetricReading | None = None,
+) -> MonitoringSummary:
+    measured_sources = {"demo", "gcp", "cache"} if demo else {"gcp", "cache"}
+    measured = [reading for reading in readings if reading.available
+                and reading.source in measured_sources and math.isfinite(reading.current_value)]
+    observed = len(measured)
+    total = len(readings)
+    failures = sum(reading.metadata.get("collection_failed") is True for reading in readings)
+    if api_success is not None and api_success.metadata.get("collection_failed") is True:
+        failures += 1
+    has_api_sample = (api_success is not None and api_success.available
+                      and api_success.source in measured_sources and math.isfinite(api_success.current_value))
+    statuses = {reading.status for reading in measured}
+    health = (OperationalHealth.CRITICAL if MetricStatus.CRITICAL in statuses
+              else OperationalHealth.WARNING if MetricStatus.WARNING in statuses
+              else OperationalHealth.HEALTHY if observed else OperationalHealth.NO_COVERAGE)
+    if demo:
+        collection = "demo"
+    elif observed or has_api_sample:
+        collection = "complete" if observed == total and not failures else "partial"
+    else:
+        collection = "failed" if failures else "no_samples"
+    return MonitoringSummary(health=health, observed=observed, total=total, failed=failures, collection=collection)
 
 
 class AlertSeverity(str, Enum):
@@ -314,6 +372,11 @@ class ResourceBreakdownItem(BaseModel):
     )
 
 
+class CostValue(BaseModel):
+    currency: Literal["USD", "BRL"]
+    amount: float | None = Field(allow_inf_nan=False)
+
+
 class MetricReading(BaseModel):
     """Comprehensive metric reading with current value, unit, status, and time-series telemetry.
 
@@ -369,11 +432,12 @@ class MetricReading(BaseModel):
         default_factory=list,
         description="Resource-level breakdown items contributing to this metric",
     )
+    technical_source: TechnicalSource = "gcp"
     available: bool = Field(
         default=True,
-        description="Whether this metric was successfully retrieved from real GCP infrastructure",
+        description="Whether this reading has a usable value",
     )
-    source: str = Field(
+    source: MetricProvenance = Field(
         default="gcp",
         description="Data provenance source: 'gcp', 'cache', 'demo', 'unavailable', 'estimated'",
     )
@@ -397,6 +461,17 @@ class MetricReading(BaseModel):
         default_factory=dict,
         description="Flexible auxiliary metadata (e.g. model costs, regional splits)",
     )
+
+    @computed_field
+    @property
+    def cost(self) -> CostValue | None:
+        """Keep legacy current_value while exposing missing financial amounts as null."""
+        if self.unit not in ("USD", "BRL"):
+            return None
+        usable = self.available and self.source != "unavailable"
+        if self.source == "estimated" and not self.reason:
+            usable = False
+        return CostValue(currency=self.unit, amount=self.current_value if usable else None)
 
     @field_validator("current_value")
     @classmethod
@@ -441,6 +516,8 @@ class MetricReading(BaseModel):
     @model_validator(mode="after")
     def compute_time_series_statistics(self) -> Self:
         """Derives statistical summaries and trajectory direction from time-series points."""
+        if self.technical_source != "gcp" and self.source == "gcp":
+            raise ValueError("GCP provenance requires technical_source='gcp'")
         if self.time_series:
             if not self.timestamps:
                 self.timestamps = [p.timestamp.isoformat() for p in self.time_series]
@@ -492,22 +569,13 @@ class BaseMetricCategory(BaseModel):
         description="Evaluation timestamp in UTC",
     )
 
-    @property
-    def overall_status(self) -> MetricStatus:
-        """Rolls up the aggregate health status across all constituent metrics.
+    def operational_readings(self) -> list[MetricReading]:
+        # The API response ratio is connectivity telemetry, separate from operational health.
+        return [reading for name, reading in self if isinstance(reading, MetricReading) and name != "api_success_percent"]
 
-        Priority order: CRITICAL > WARNING > HEALTHY.
-        """
-        statuses = [
-            getattr(self, field_name).status
-            for field_name, field_val in self.__dict__.items()
-            if isinstance(field_val, MetricReading)
-        ]
-        if MetricStatus.CRITICAL in statuses:
-            return MetricStatus.CRITICAL
-        if MetricStatus.WARNING in statuses:
-            return MetricStatus.WARNING
-        return MetricStatus.HEALTHY
+    @property
+    def overall_status(self) -> OperationalHealth:
+        return summarize_monitoring(self.operational_readings()).health
 
     def get_active_alerts(self) -> List[MetricReading]:
         """Returns all metrics within this category currently in an alert state."""
@@ -1282,7 +1350,7 @@ class DashboardMetricsPayload(BaseModel):
         default_factory=list,
         description="Active alerts requiring engineering or FinOps team attention",
     )
-    data_source: str = Field(
+    data_source: MetricProvenance = Field(
         default="gcp",
         description="Data provenance source ('gcp', 'cache', 'demo', 'unavailable', 'estimated')",
     )
@@ -1303,24 +1371,20 @@ class DashboardMetricsPayload(BaseModel):
         description="Operational notices or degraded state reasons",
     )
 
+    monitoring_summary: MonitoringSummary | None = None
+
+    @field_serializer("monitoring_summary")
+    def serialize_monitoring_summary(self, _value: MonitoringSummary | None) -> MonitoringSummary:
+        return self.summarize_monitoring()
+
+    def summarize_monitoring(self) -> MonitoringSummary:
+        categories = (self.database, self.cloud, self.storage, self.processing, self.tokens, self.sla)
+        readings = [reading for category in categories for reading in category.operational_readings()]
+        return summarize_monitoring(readings, demo=self.data_source == "demo", api_success=self.sla.api_success_percent)
+
     @property
-    def aggregate_status(self) -> MetricStatus:
-        """Computes aggregate system status across all metric categories and active alerts."""
-        category_statuses = [
-            self.database.overall_status,
-            self.cloud.overall_status,
-            self.storage.overall_status,
-            self.processing.overall_status,
-            self.tokens.overall_status,
-            self.sla.overall_status,
-        ]
-        has_critical_alerts = any(a.severity == AlertSeverity.CRITICAL for a in self.active_alerts)
-        if MetricStatus.CRITICAL in category_statuses or has_critical_alerts:
-            return MetricStatus.CRITICAL
-        has_warning_alerts = any(a.severity == AlertSeverity.WARNING for a in self.active_alerts)
-        if MetricStatus.WARNING in category_statuses or has_warning_alerts:
-            return MetricStatus.WARNING
-        return MetricStatus.HEALTHY
+    def aggregate_status(self) -> OperationalHealth:
+        return self.summarize_monitoring().health
 
 
 # ============================================================================
@@ -1512,6 +1576,7 @@ class ExportStatistic(BaseModel):
     value: str = Field(max_length=256)
     unit: str = Field(max_length=128)
     source: str = Field(max_length=64)
+    context: str = Field(default="", max_length=1024)
     points: list[ExportReading] = Field(max_length=5000)
 
 
@@ -1537,11 +1602,15 @@ class TrafficObservation(BaseModel):
     rate_5xx: float | None = None
     mean_per_minute: float | None = None
     peak_per_minute: int | None = None
+    observed_minutes: int | None = None
+    classified_requests: int | None = None
+    last_sample_at: datetime | None = None
 
 
 class AvailabilityObservation(BaseModel):
     state: ObservationState
     configured_checks: int | None = None
+    observed_checks: int | None = None
     passed: int | None = None
     probes: int | None = None
     percent: float | None = None
@@ -1549,6 +1618,7 @@ class AvailabilityObservation(BaseModel):
 
 class TrafficTrend(BaseModel):
     days: int
+    observed_days: int | None = None
     state: ObservationState
     current: int | None = None
     previous: int | None = None
@@ -1564,6 +1634,7 @@ class ServiceObservation(BaseModel):
 
 
 class GCPObservability(BaseModel):
+    collected_at: datetime | None = None
     start: datetime
     end: datetime
     history_end: datetime

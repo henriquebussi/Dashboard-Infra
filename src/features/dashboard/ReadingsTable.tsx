@@ -1,4 +1,5 @@
 import type { UseOverviewResult } from '@/lib/useMetrics';
+import { formatSampleTime, unitLabel } from './metricPresentation';
 import { SourceBadge } from './SourceDot';
 import type { Environment, Metric } from './mock-data';
 
@@ -39,9 +40,9 @@ export function ReadingsTable({ environment, period, readings, metricCount, over
                   <tr key={metric.id}>
                     <th scope="row" className="px-3 py-2 font-medium">{metric.label}</th>
                     <td className="whitespace-nowrap px-3 py-2 font-mono tabular-nums">{metric.value}</td>
-                    <td className="px-3 py-2">{metric.unit || '—'}</td>
+                    <td className="px-3 py-2">{metric.unit ? unitLabel(metric.unit) : '—'}</td>
                     <td className="whitespace-nowrap px-3 py-2">
-                      {latest ? <time dateTime={latest.toISOString()}>{latest.toLocaleString('pt-BR', { timeZone: 'UTC' })}</time> : 'Sem horário informado'}
+                      {latest ? <time dateTime={latest.toISOString()}>{formatSampleTime(latest.toISOString())}</time> : 'Sem horário informado'}
                     </td>
                     <td className="px-3 py-2"><SourceBadge provider={metric.provider} source={metric.source ?? 'api'} /></td>
                   </tr>

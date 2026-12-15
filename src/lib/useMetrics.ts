@@ -13,6 +13,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  getMetricCatalog,
   fetchErrorLogs,
   fetchGcpHealth,
   fetchGcpMetrics,
@@ -169,6 +170,11 @@ export function useGcpMetrics(
 
   const isMock = result.data?.degraded === true;
   return { ...result, isMock };
+}
+
+// Project telemetry and the explorer share the first active page per environment.
+export function useActiveCatalog(env: Environment, enabled: boolean) {
+  return useAsyncPoll(signal => getMetricCatalog(env, true, signal), 0, [env], enabled);
 }
 
 // ---------------------------------------------------------------------------

@@ -1,7 +1,14 @@
+import type { TechnicalSource } from './api';
 import { METRIC_KEYS } from './overview';
 
 /** Technical origin, separate from provenance (gcp/cache/demo/estimated). */
 export const metricSources = [
+  {
+    id: 'internal-server', name: 'Servidor Interno · Fatec Pompeia',
+    status: 'Telemetria do host não implementada',
+    description: 'Health da API e diagnóstico do cache existem; não medem CPU, RAM ou disco do servidor interno.',
+    metrics: [] as string[],
+  },
   {
     id: 'qdrant', name: 'Qdrant',
     status: 'Integração de leitura disponível',
@@ -17,15 +24,17 @@ export const metricSources = [
       Object.values(fields).map(field => `${section}.${field}`)),
   },
   {
-    id: 'internal-server', name: 'Servidor Interno',
-    status: 'Telemetria do host não implementada',
-    description: 'Health da API e diagnóstico do cache existem; não medem CPU, RAM ou disco do servidor interno.',
-    metrics: [] as string[],
-  },
-  {
     id: 'local-tokens', name: 'Tokens Locais',
     status: 'Coletor não implementado',
     description: 'Tokens de Vertex AI pertencem ao GCP. Não há coleta de consumo de modelos ou agentes locais.',
     metrics: [] as string[],
   },
-] as const;
+  {
+    id: 'aws', name: 'AWS',
+    status: 'Sem integração',
+    description: 'Fonte prevista para integração futura, sem coleta de métricas ou custos.',
+    metrics: [] as string[],
+  },
+] as const satisfies readonly {
+  id: TechnicalSource; name: string; status: string; description: string; metrics: readonly string[];
+}[];

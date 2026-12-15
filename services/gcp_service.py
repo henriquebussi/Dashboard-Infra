@@ -321,6 +321,7 @@ class MetricPoint:
     timestamp: datetime
     value: float
     labels: Dict[str, str] = field(default_factory=dict)
+    sample_count: int | None = None
 
 
 @dataclass
@@ -356,6 +357,7 @@ class MetricSeries:
                     "timestamp": p.timestamp.isoformat(),
                     "value": round(p.value, 6),
                     "labels": p.labels,
+                    "sample_count": p.sample_count,
                 }
                 for p in self.points
             ],
@@ -600,11 +602,17 @@ class GCPMonitoringService:
             # Exponential backoff retry loop for 429
             max_retries = 3
             backoff_base = 0.5
-            series_results: List[MetricSeries] = []
+
+            def complete_series():
+                for page in client.list_time_series(request=request).pages:
+                    if page.execution_errors:
+                        raise GCPServiceError("Cloud Monitoring returned partial time series")
+                    yield from page.time_series
 
             for attempt in range(max_retries):
+                series_results: List[MetricSeries] = []
                 try:
-                    for ts in client.list_time_series(request=request):
+                    for ts in complete_series():
                         points: List[MetricPoint] = []
                         raw_values: List[float] = []
 
@@ -635,6 +643,7 @@ class GCPMonitoringService:
                                 except Exception:
                                     val_type = ""
 
+                            sample_count = None
                             if val_type == "INT64":
                                 val = float(point.value.int64_value)
                             elif val_type == "BOOL":
@@ -643,6 +652,7 @@ class GCPMonitoringService:
                                 dist = point.value.distribution_value
                                 if dist.count == 0:
                                     continue
+                                sample_count = dist.count
                                 if aligner == "ALIGN_PERCENTILE_95" and dist.bucket_counts and dist.bucket_options:
                                     # P95 percentile estimation from distribution buckets
                                     total_count = dist.count
@@ -669,7 +679,7 @@ class GCPMonitoringService:
                                 val = value_transform(val)
 
                             raw_values.append(val)
-                            points.append(MetricPoint(timestamp=dt, value=val, labels=labels))
+                            points.append(MetricPoint(timestamp=dt, value=val, labels=labels, sample_count=sample_count))
 
                         # Extract target resource name
                         res_name = (
@@ -940,7 +950,7 @@ class CachedGCPMetricsService:
         if scope == "label-filtered":
             filters.append(f'resource.labels.{os.environ["GCP_ENV_LABEL"].strip()}={json.dumps(env.value)}')
         raw_map = os.getenv("GCP_UPTIME_CHECK_SERVICES", "{}") or "{}"
-        key = self.build_metric_cache_key(project, "observability-v1", f"{start}/{end}", 60,
+        key = self.build_metric_cache_key(project, "observability-v2", f"{start}/{end}", 60,
                                           repr((scope, env.value, filters, raw_map)))
         cached = await self.cache.get(key)
         if cached is not None:
@@ -1079,6 +1089,7 @@ class CachedGCPMetricsService:
         baseline_series_list: List[MetricSeries] = []
         active_metric_type: Optional[str] = None
         collection_failed = False
+        observation_window = {}
         from_cache = False
 
         for candidate_type in defn.gcp_metric_types:
@@ -1088,7 +1099,7 @@ class CachedGCPMetricsService:
                 metric_type=candidate_type,
                 period=f"{filters.start_time}/{filters.end_time}" if filters.time_period == TimePeriod.CUSTOM else str(period_seconds),
                 bucket_seconds=bucket_sec,
-                filter_str=f"{combined_filter}|{aligner}|{defn.reducer}|{defn.group_by_fields}|{defn.id}|{effective_env.value if env_label else ''}",
+                filter_str=f"v2|{combined_filter}|{aligner}|{defn.reducer}|{defn.group_by_fields}|{defn.id}|{effective_env.value if env_label else ''}",
             )
 
             # TTL: max(default_ttl, bucket_seconds), daily metrics >= 300s
@@ -1096,7 +1107,7 @@ class CachedGCPMetricsService:
             if defn.is_daily_snapshot:
                 ttl = max(ttl, 300)
 
-            async def _fetch_dual() -> Tuple[List[MetricSeries], List[MetricSeries]]:
+            async def _fetch_dual():
                 cur_end = filters.end_time if filters.time_period == TimePeriod.CUSTOM else datetime.now(timezone.utc)
                 cur_start = filters.start_time if filters.time_period == TimePeriod.CUSTOM else cur_end - timedelta(seconds=period_seconds)
                 prev_end = cur_start
@@ -1127,13 +1138,17 @@ class CachedGCPMetricsService:
                     value_transform=defn.value_transform,
                 )
                 cur_res, prev_res = await asyncio.gather(cur_task, prev_task)
-                return cur_res, prev_res
+                return cur_res, prev_res, {
+                    "window_start": cur_start.isoformat(),
+                    "window_end": cur_end.isoformat(),
+                    "collected_at": datetime.now(timezone.utc).isoformat(),
+                }
 
             try:
                 # Deduplicate and check cache
-                async def _cached_call() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-                    c_list, p_list = await _fetch_dual()
-                    return [s.to_dict() for s in c_list], [s.to_dict() for s in p_list]
+                async def _cached_call():
+                    c_list, p_list, window = await _fetch_dual()
+                    return [s.to_dict() for s in c_list], [s.to_dict() for s in p_list], window
 
                 cached_raw, hit = await self.cache.get_or_fetch_with_meta(
                     key=cache_key,
@@ -1142,8 +1157,8 @@ class CachedGCPMetricsService:
                 )
                 from_cache = hit
 
-                if cached_raw and isinstance(cached_raw, (list, tuple)) and len(cached_raw) == 2:
-                    cur_dicts, prev_dicts = cached_raw
+                if cached_raw and isinstance(cached_raw, (list, tuple)) and len(cached_raw) == 3:
+                    cur_dicts, prev_dicts, observation_window = cached_raw
                     if cur_dicts and any(item.get("points") for item in cur_dicts):
                         active_metric_type = candidate_type
                         # Reconstruct MetricSeries
@@ -1153,6 +1168,7 @@ class CachedGCPMetricsService:
                                     timestamp=datetime.fromisoformat(p["timestamp"]),
                                     value=float(p["value"]),
                                     labels=p.get("labels", {}),
+                                    sample_count=p.get("sample_count"),
                                 )
                                 for p in d.get("points", [])
                             ]
@@ -1176,6 +1192,7 @@ class CachedGCPMetricsService:
                                     timestamp=datetime.fromisoformat(p["timestamp"]),
                                     value=float(p["value"]),
                                     labels=p.get("labels", {}),
+                                    sample_count=p.get("sample_count"),
                                 )
                                 for p in d.get("points", [])
                             ]
@@ -1207,7 +1224,7 @@ class CachedGCPMetricsService:
                 reason="Falha na coleta no Cloud Monitoring." if collection_failed else (
                     defn.unavailable_reason or "Requires Google Cloud Ops Agent installed on VMs"
                 ),
-                metadata={"collection_failed": collection_failed},
+                metadata={**observation_window, "collection_failed": collection_failed},
                 bucket_seconds=bucket_sec,
                 gcp_metric_types=defn.gcp_metric_types,
                 timestamps=[],
@@ -1224,7 +1241,7 @@ class CachedGCPMetricsService:
                 reason="Falha na coleta no Cloud Monitoring." if collection_failed else (
                     defn.unavailable_reason or "Sem amostras no período selecionado."
                 ),
-                metadata={"collection_failed": collection_failed},
+                metadata={**observation_window, "collection_failed": collection_failed},
                 bucket_seconds=bucket_sec,
                 gcp_metric_types=defn.gcp_metric_types,
                 timestamps=[],
@@ -1232,76 +1249,92 @@ class CachedGCPMetricsService:
             )
 
         if defn.id == API_SUCCESS_DEFINITION.id:
+            from services.gcp_observability import http_response_class
+
             counts = [
-                (series.labels.get("response_code_class"), sum(point.value for point in series.points))
+                (http_response_class(series.labels.get("response_code_class", "")), sum(point.value for point in series.points))
                 for series in series_list
             ]
             total = sum(count for _, count in counts)
             successful = sum(count for response_class, count in counts if response_class == "2xx")
+            classified = all(response_class or not count for response_class, count in counts)
             return MetricReading(
-                current_value=round(100.0 * successful / total, 4) if total > 0 else 0.0,
+                current_value=100.0 * successful / total if total > 0 and classified else 0.0,
                 unit="%",
                 status=MetricStatus.HEALTHY,
-                available=total > 0,
-                source=("cache" if from_cache else "gcp") if total > 0 else "unavailable",
-                reason=None if total > 0 else "Nenhuma resposta de API contabilizada no período.",
+                available=total > 0 and classified,
+                source=("cache" if from_cache else "gcp") if total > 0 and classified else "unavailable",
+                reason=("Há respostas de API sem classificação HTTP." if not classified else
+                        None if total > 0 else "Nenhuma resposta de API contabilizada no período."),
+                metadata={**observation_window, "observed_responses": total},
+                timestamps=sorted({point.timestamp.isoformat() for series in series_list for point in series.points}),
                 gcp_metric_types=defn.gcp_metric_types,
             )
 
-        # Merge time-series points across distinct resource series
-        timestamp_buckets: Dict[str, List[float]] = {}
-        for s in series_list:
-            # Record resource in inventory
-            if s.labels:
+        for series in series_list:
+            if series.labels:
                 resource_inventory.record_series_labels(
-                    category=defn.category,
-                    metric_type=s.metric_type,
-                    labels=s.labels,
-                    env=effective_env, project=target_project,
+                    category=defn.category, metric_type=series.metric_type,
+                    labels=series.labels, env=effective_env, project=target_project,
                 )
-            for p in s.points:
-                ts_str = p.timestamp.isoformat()
-                timestamp_buckets.setdefault(ts_str, []).append(p.value)
 
-        sorted_ts = sorted(timestamp_buckets.keys())
-        merged_points: List[TimeSeriesPoint] = []
-        for ts_str in sorted_ts:
-            vals = timestamp_buckets[ts_str]
-            if defn.reducer == "REDUCE_SUM":
-                avg_v = sum(vals)
-            elif defn.reducer == "REDUCE_MAX":
-                avg_v = max(vals) if vals else 0.0
-            else:
-                avg_v = sum(vals) / len(vals) if vals else 0.0
-            merged_points.append(
-                TimeSeriesPoint(
-                    timestamp=datetime.fromisoformat(ts_str),
-                    value=round(avg_v, 4),
-                )
-            )
+        def align_observations(series_group):
+            buckets: dict[datetime, list[MetricPoint]] = {}
+            for series in series_group:
+                for point in series.points:
+                    buckets.setdefault(point.timestamp, []).append(point)
+            aligned = []
+            for instant, points in sorted(buckets.items()):
+                samples = None
+                if defn.period_aggregation == "weighted_mean":
+                    samples = sum(point.sample_count or 0 for point in points)
+                    if not samples:
+                        continue
+                    value = sum(point.value * (point.sample_count or 0) for point in points) / samples
+                elif defn.reducer == "REDUCE_SUM":
+                    value = sum(point.value for point in points)
+                elif defn.reducer == "REDUCE_MAX":
+                    value = max(point.value for point in points)
+                else:
+                    value = sum(point.value for point in points) / len(points)
+                aligned.append(MetricPoint(instant, value, sample_count=samples))
+            return aligned
 
-        current_val = (
-            sum(p.value for p in merged_points)
-            if defn.window_seconds else (merged_points[-1].value if merged_points else 0.0)
-        )
-        cur_avg = sum(p.value for p in merged_points) / len(merged_points) if merged_points else 0.0
+        def summarize(points, aggregation):
+            if not points:
+                return None
+            if aggregation == "weighted_mean":
+                samples = sum(point.sample_count or 0 for point in points)
+                return sum(point.value * (point.sample_count or 0) for point in points) / samples if samples else None
+            if aggregation == "sum":
+                return sum(point.value for point in points)
+            if aggregation == "max":
+                return max(point.value for point in points)
+            if aggregation == "mean":
+                return sum(point.value for point in points) / len(points)
+            return points[-1].value
 
-        if defn.average_over_period:
-            current_val = cur_avg
-
-        # Baseline comparison
-        prev_vals: List[float] = []
-        for s in baseline_series_list:
-            for p in s.points:
-                prev_vals.append(p.value)
-        prev_avg = (
-            sum(prev_vals) if defn.window_seconds else sum(prev_vals) / len(prev_vals)
-        ) if prev_vals else None
+        aggregation = defn.period_aggregation
+        if defn.window_seconds:
+            aggregation = "sum"
+        elif defn.average_over_period:
+            aggregation = "mean"
+        current_points = align_observations(series_list)
+        current_val = summarize(current_points, aggregation)
+        if current_val is None:
+            return MetricReading(current_value=0, unit=defn.unit, available=False, source="unavailable",
+                                 reason="Sem amostras válidas para a agregação da métrica.",
+                                 metadata=observation_window, gcp_metric_types=defn.gcp_metric_types)
+        merged_points = [TimeSeriesPoint(timestamp=point.timestamp, value=round(point.value, 4))
+                         for point in current_points]
+        sorted_ts = [point.timestamp.isoformat() for point in current_points]
+        comparison = "mean" if aggregation == "latest" else aggregation
+        comparison_value = summarize(current_points, comparison)
+        prev_avg = summarize(align_observations(baseline_series_list), comparison)
 
         change_pct: Optional[float] = None
         trend: Optional[TrendDirection] = None
         if prev_avg is not None and abs(prev_avg) > 1e-6:
-            comparison_value = current_val if defn.window_seconds else cur_avg
             change_pct = round(((comparison_value - prev_avg) / abs(prev_avg)) * 100.0, 2)
             if change_pct > 1.0:
                 trend = TrendDirection.UP
@@ -1321,7 +1354,11 @@ class CachedGCPMetricsService:
                 or (s.labels.get("project_id") if s.labels else None)
                 or "resource-1"
             )
-            r_val = s.aggregated_avg
+            if not s.points:
+                continue
+            r_val = summarize(s.points, aggregation) if defn.period_aggregation != "latest" else s.aggregated_avg
+            if r_val is None:
+                continue
             r_region = s.labels.get("region") or s.labels.get("location") or s.labels.get("zone")
             resources.append(
                 ResourceBreakdownItem(
@@ -1335,7 +1372,7 @@ class CachedGCPMetricsService:
             )
 
         reading = MetricReading(
-            current_value=round(current_val, 4),
+            current_value=current_val if defn.id == "sla.availability_percent" else round(current_val, 4),
             unit=defn.unit,
             status=MetricStatus.HEALTHY,
             time_series=merged_points,
@@ -1347,6 +1384,9 @@ class CachedGCPMetricsService:
             bucket_seconds=bucket_sec,
             gcp_metric_types=[active_metric_type] if active_metric_type else defn.gcp_metric_types,
             timestamps=sorted_ts,
+            metadata={**observation_window, "aggregation": aggregation, "observed_buckets": len(merged_points),
+                      "sample_count": sum(point.sample_count or 0 for point in current_points)
+                      if aggregation == "weighted_mean" else None},
             resources=resources,
         )
         return reading
@@ -1533,8 +1573,6 @@ class CachedGCPMetricsService:
         filters: DashboardFilterParams,
         target_project: str,
         effective_env: Environment,
-        cloud_metrics: CloudMetrics,
-        database_metrics: DatabaseMetrics,
     ) -> SlaMetrics:
         definitions = [
             ("availability_percent", "sla.availability_percent"),
@@ -1551,40 +1589,11 @@ class CachedGCPMetricsService:
         readings = await asyncio.gather(*tasks)
         reading_dict = dict(zip([name for name, _ in definitions], readings))
 
-        # Calculate SLA availability from real compute / database uptime if direct SLA query unavailable
-        if not reading_dict["availability_percent"].available:
-            uptime = cloud_metrics.uptime_percent.current_value
-            if cloud_metrics.uptime_percent.available:
-                reading_dict["availability_percent"] = MetricReading(
-                    current_value=uptime,
-                    unit="%",
-                    status=MetricStatus.HEALTHY if uptime >= 99.9 else MetricStatus.WARNING,
-                    available=True,
-                    source=cloud_metrics.uptime_percent.source,
-                    bucket_seconds=cloud_metrics.uptime_percent.bucket_seconds or 60,
-                    timestamps=cloud_metrics.uptime_percent.timestamps,
-                )
-
         api_success = None
         if not reading_dict["availability_percent"].available:
             api_success = await self.get_reading_for_definition(
                 API_SUCCESS_DEFINITION, filters, target_project, effective_env
             )
-
-        # Calculate Peak from maximum CPU
-        if not reading_dict["peak_usage_percent"].available or reading_dict["peak_usage_percent"].current_value == 0:
-            cpu_val = max(
-                cloud_metrics.cpu_percent.current_value if cloud_metrics.cpu_percent.available else 0.0,
-                database_metrics.cpu_io_percent.current_value if database_metrics.cpu_io_percent.available else 0.0,
-            )
-            if cpu_val > 0:
-                reading_dict["peak_usage_percent"] = MetricReading(
-                    current_value=cpu_val,
-                    unit="%",
-                    status=MetricStatus.CRITICAL if cpu_val > 85.0 else (MetricStatus.WARNING if cpu_val > 70.0 else MetricStatus.HEALTHY),
-                    available=True,
-                    source="gcp",
-                )
 
         return SlaMetrics(
             environment=effective_env,
@@ -1617,7 +1626,7 @@ class CachedGCPMetricsService:
             db_task, cloud_task, storage_task, proc_task, token_task
         )
 
-        sla = await self.build_sla_metrics(filters, target_project, filters.environment, cloud, db)
+        sla = await self.build_sla_metrics(filters, target_project, filters.environment)
 
         # Local threshold alert evaluation
         active_alerts = evaluate_local_alerts(db, cloud, storage, proc, tokens, sla)

@@ -90,7 +90,7 @@ async def download_performance_report(
     if service is None:
         raise HTTPException(503, "Integração GCP indisponível")
     payload = await service.get_overview_payload(DashboardFilterParams(period=period, env=environment))
-    if payload.data_source not in ("gcp", "cache"):
+    if payload.data_source not in ("gcp", "cache", "unavailable"):
         raise HTTPException(503, "Dados reais indisponíveis")
     content, media_type, filename = export_metrics_report(payload, format.value)
     return Response(content, media_type=media_type,

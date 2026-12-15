@@ -1,19 +1,10 @@
+import type { useActiveCatalog } from '@/lib/useMetrics';
 import { useEffect, useState } from 'react';
-import { ApiError, getCatalogSeries, getMetricCatalog, type CalendarRange, type CatalogPage, type Environment, type Period } from '@/lib/api';
+import { getCatalogSeries, getMetricCatalog, type CalendarRange, type CatalogPage, type Environment, type Period } from '@/lib/api';
 
-import { environmentNames, formatSampleTime, metricTitle, readableLabel, sampleValue } from './metricPresentation';
+import { unitLabel, monitoringError, periodNames, environmentNames, formatSampleTime, metricTitle, readableLabel, sampleValue } from './metricPresentation';
 
-function readError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 403) return 'Acesso negado à leitura solicitada no Cloud Monitoring.';
-    if (error.status === 503) return 'Falha de conexão ou indisponibilidade do Cloud Monitoring. Tente novamente.';
-    if (error.status === 429) return 'Cota de leitura esgotada. Aguarde antes de tentar novamente.';
-    return error.detail;
-  }
-  return 'Falha de conexão ao consultar o Cloud Monitoring. Tente novamente.';
-}
-
-type PeriodProps = { env: Environment; period: Period; range?: CalendarRange; periodLabel?: string; onSamples?: () => void };
+type PeriodProps = { firstPage?: ReturnType<typeof useActiveCatalog>; env: Environment; period: Period; range?: CalendarRange; periodLabel?: string; onSamples?: () => void };
 
 export function Series({ env, period, range, periodLabel, type, unit, name, onSamples }: PeriodProps & { type: string; unit?: string; name?: string }) {
   const [cursor, setCursor] = useState<{ end: string; token: string } | null>(null);
@@ -30,7 +21,7 @@ export function Series({ env, period, range, periodLabel, type, unit, name, onSa
           if (data.series.some(series => series.points.length)) onSamples?.();
         }
       })
-      .catch(e => { if (!controller.signal.aborted) setError(readError(e)); });
+      .catch(e => { if (!controller.signal.aborted) setError(monitoringError(e)); });
     return () => controller.abort();
   }, [env, period, range, type, cursor, attempt, onSamples]);
   if (error) return <div><p role="alert">{error}</p><button onClick={() => setAttempt(a => a + 1)}>Tentar novamente</button></div>;
@@ -39,7 +30,7 @@ export function Series({ env, period, range, periodLabel, type, unit, name, onSa
   return <div className="space-y-3 rounded-lg border p-4">
     <div>
       <h3 className="text-base font-semibold">{metricTitle(type, name)}</h3>
-      <p className="text-muted-foreground">{environmentNames[env]} · {periodLabel && range ? periodLabel : `Últimas ${period}`}</p>
+      <p className="text-muted-foreground">{environmentNames[env]} · {periodLabel ?? periodNames[period]}</p>
       <p className="text-xs text-muted-foreground">{formatSampleTime(page.start)} a {formatSampleTime(page.end)} UTC</p>
     </div>
     <details>
@@ -60,16 +51,17 @@ export function Series({ env, period, range, periodLabel, type, unit, name, onSa
           <summary className="cursor-pointer break-words font-medium">Série {index + 1}
             <span className="font-normal text-muted-foreground">
               {location && ` · ${location}`} · {series.points.length} {series.points.length === 1 ? 'amostra' : 'amostras'}
-              {seriesUnit && seriesUnit !== '1' && ` · Unidade: ${seriesUnit}`}
+              {seriesUnit && seriesUnit !== '1' && ` · Unidade: ${unitLabel(seriesUnit)}`}
             </span>
           </summary>
-          <div className="mt-3 max-h-80 overflow-auto">
+          <div role="region" aria-label={`Amostras da série ${index + 1}`} tabIndex={0}
+            className="mt-3 max-h-80 overflow-auto rounded-md border focus-visible:outline-2 focus-visible:outline-primary">
             <table className="w-full text-left text-xs">
-              <thead><tr><th scope="col" className="p-2">Instante (UTC)</th><th scope="col" className="p-2">Valor</th></tr></thead>
+              <thead className="sticky top-0 bg-muted text-foreground"><tr><th scope="col" className="p-2">Horário (UTC)</th><th scope="col" className="p-2">Valor</th></tr></thead>
               <tbody className="divide-y">{series.points.map((point, i) => {
                 const value = sampleValue(point.value);
                 return <tr key={i}>
-                  <td className="p-2 tabular-nums"><time dateTime={point.interval.end_time}>{formatSampleTime(point.interval.end_time)}</time></td>
+                  <th scope="row" className="p-2 font-medium tabular-nums"><time dateTime={point.interval.end_time}>{formatSampleTime(point.interval.end_time)}</time></th>
                   <td className="break-all p-2 tabular-nums">{value.raw === undefined ? value.label : (
                     <details><summary className="cursor-pointer">{value.label}</summary><code>{value.raw}</code></details>
                   )}</td>
@@ -99,28 +91,34 @@ export function Series({ env, period, range, periodLabel, type, unit, name, onSa
   </div>;
 }
 
-export function Catalog({ env, period, range, periodLabel, onSamples }: PeriodProps) {
+export function Catalog({ firstPage, env, period, range, periodLabel, onSamples }: PeriodProps) {
   const [activeOnly, setActiveOnly] = useState(true);
-  const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof getMetricCatalog>>>();
+  const [page, setCatalog] = useState<Awaited<ReturnType<typeof getMetricCatalog>>>();
   const [pageToken, setPageToken] = useState('');
-  const [error, setError] = useState('');
+  const [pageError, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [input, setInput] = useState('');
   const [selection, setSelection] = useState<{ type: string; unit?: string; name?: string }>();
+  const shared = activeOnly && !pageToken ? firstPage : undefined;
+  const catalog = shared ? shared.data : page;
+  const error = shared ? shared.error && monitoringError(shared.error) : pageError;
   useEffect(() => {
+    if (shared) return;
     const controller = new AbortController();
     setCatalog(undefined); setError('');
     getMetricCatalog(env, activeOnly, controller.signal, pageToken)
       .then(data => { if (!controller.signal.aborted) setCatalog(data); })
-      .catch(e => { if (!controller.signal.aborted) setError(readError(e)); });
+      .catch(e => { if (!controller.signal.aborted) setError(monitoringError(e)); });
     return () => controller.abort();
-  }, [env, activeOnly, pageToken, attempt]);
+  }, [env, activeOnly, pageToken, attempt, shared]);
   return <div className="mt-3 space-y-3">
     <label><input type="checkbox" checked={activeOnly} onChange={e => {
       setActiveOnly(e.target.checked); setPageToken(''); setCatalog(undefined); setError('');
     }} /> Apenas métricas com atividade recente no projeto (cerca de 25 horas)</label>
-    {error ? <div><p role="alert">{error}</p><button onClick={() => setAttempt(a => a + 1)}>Tentar novamente</button></div> :
+    {error ? <div><p role="alert">{error}</p><button onClick={shared ? shared.refetch : () => setAttempt(a => a + 1)}>Tentar novamente</button></div> :
       <p aria-live="polite">{catalog ? `${catalog.metrics.length} tipos nesta página · ${environmentNames[env]}` : 'Carregando catálogo…'}</p>}
+    {shared && catalog && !error && <button className="underline" disabled={shared.loading}
+      onClick={shared.refetch}>Atualizar catálogo</button>}
     {catalog?.warning && <p role="status">{catalog.warning}</p>}
     {catalog && !catalog.metrics.length && <p>Nenhum descritor nesta página. Isso não confirma ausência de recursos.</p>}
     {catalog?.next_page_token && <button className="underline" onClick={() => {
@@ -150,7 +148,7 @@ export function Catalog({ env, period, range, periodLabel, onSamples }: PeriodPr
         list="gcp-metric-types" placeholder="Selecionar ou digitar o tipo de métrica"
         value={input} onChange={e => setInput(e.target.value)} />
       <datalist id="gcp-metric-types">{catalog?.metrics.map(m =>
-        <option key={m.type} value={m.type}>{m.name} {m.unit}</option>)}</datalist>
+        <option key={m.type} value={m.type}>{m.name} {m.unit && unitLabel(m.unit)}</option>)}</datalist>
       <button className="rounded border px-3 py-1" type="submit">Consultar séries</button>
       </form>
     </details>

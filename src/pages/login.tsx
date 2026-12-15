@@ -1,6 +1,6 @@
 import { ApiError } from '@/lib/api';
 import { useState, type FormEvent } from 'react';
-import { Redirect } from 'wouter';
+import { Redirect, useSearch } from 'wouter';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,8 +15,9 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  const search = useSearch();
   if (user || offlineDemo) {
-    return <Redirect to="/" />;
+    return <Redirect replace to={search ? `/?${search}` : "/"} />;
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -25,6 +26,7 @@ export default function Login() {
 
     if (!trimmedEmail || !password) {
       setError('Informe o e-mail e a senha.');
+      event.currentTarget.querySelector<HTMLInputElement>(trimmedEmail ? '#password' : '#email')?.focus();
       return;
     }
 
@@ -37,7 +39,7 @@ export default function Login() {
       if (cause instanceof ApiError && cause.status === 401) {
         setError('E-mail ou senha inválidos.');
       } else {
-        setError('Não foi possível conectar à API do Dashboard. Aguarde a conexão com o backend e tente novamente.');
+        setError('Não foi possível conectar ao painel. Verifique a conexão e tente novamente.');
       }
     } finally {
       setSubmitting(false);
@@ -54,7 +56,7 @@ export default function Login() {
 
       <main className="mx-auto grid w-full max-w-5xl flex-1 items-center gap-8 px-5 py-10 sm:px-8 lg:grid-cols-[1fr_26rem] lg:gap-16 lg:py-16">
         <section aria-labelledby="login-heading" className="w-full max-w-md rounded-lg border border-border bg-card p-5 sm:p-8 lg:col-start-2 lg:row-start-1">
-          <h1 id="login-heading" className="text-2xl font-semibold tracking-tight">Entrar no dashboard</h1>
+          <h1 id="login-heading" className="text-2xl font-semibold tracking-tight">Entrar no painel</h1>
 
           <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
             <div>

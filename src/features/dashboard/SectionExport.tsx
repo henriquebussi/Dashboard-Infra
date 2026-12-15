@@ -6,10 +6,13 @@ import { PerformanceReports } from './PerformanceReports';
 import { downloadSnapshot, type Bucket, type ReportScheduleInput } from '@/lib/api';
 import type { Metric, Period, SectionData } from './mock-data';
 import { getMetricHistory } from './metricHistory';
+import { SourceBadge, type DataSource } from './SourceDot';
+import { formatSampleNumber, formatSampleTime, sampleLabel, unitLabel } from './metricPresentation';
 import type { CalendarRange } from '@/lib/calendarRange';
 
 type Props = {
   section: SectionData; metric?: Metric; scope: string; period: Period; demo: boolean; multiplier: number;
+  monitoringNotes?: string[];
   reportEnvironment?: ReportScheduleInput['environment'];
   range?: CalendarRange;
   bucket?: Bucket;
@@ -25,7 +28,7 @@ type Preview = {
   csv: string;
 };
 
-export function SectionExport({ section, metric, scope, period, range, bucket, demo, multiplier, labels, series, reportEnvironment }: Props) {
+export function SectionExport({ section, metric, scope, period, range, bucket, demo, multiplier, labels, series, reportEnvironment, monitoringNotes = [] }: Props) {
   const disclosure = useRef<HTMLDetailsElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -50,9 +53,15 @@ export function SectionExport({ section, metric, scope, period, range, bucket, d
       const metrics = metric ? [metric] : section.metrics;
       const statistics: Snapshot['statistics'] = metrics.flatMap(m => {
         const chart = getMetricHistory(m, period, multiplier, range, bucket);
+        const context = [m.monitoredService, m.metricType ?? m.provider,
+          m.windowStart && m.windowEnd && `${formatSampleTime(m.windowStart)} a ${formatSampleTime(m.windowEnd)} UTC`,
+          m.observedBuckets !== undefined && `${m.observedBuckets} intervalos observados`,
+          m.sampleCount !== undefined && `${m.sampleCount} consultas observadas`,
+          m.collectedAt && `Coleta ${formatSampleTime(m.collectedAt)} UTC`, m.reason,
+        ].filter(Boolean).join(' · ');
         const result: Snapshot['statistics'][number] = { name: m.label, value: m.available === false ? 'Indisponível' : m.value,
           unit: m.unit ?? '', source: demo ? 'demo' : m.source ?? 'unavailable',
-          points: [] };
+          context, points: [] };
         if (!chart) return [result];
         return chart.series.map(line => ({
           ...result,
@@ -68,7 +77,7 @@ export function SectionExport({ section, metric, scope, period, range, bucket, d
         }
       }
       const title = metric?.label ?? section.title;
-      const snapshot = {title, scope, statistics};
+      const snapshot = {title, scope: [scope, ...monitoringNotes].join(' · '), statistics};
       const file = await downloadSnapshot(format, snapshot);
       const csv = format === 'csv' ? await file.text() : '';
       setSheet(0);
@@ -85,7 +94,7 @@ export function SectionExport({ section, metric, scope, period, range, bucket, d
     <details ref={disclosure} className="relative w-fit">
       <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-md border border-border bg-card px-3 py-1.5 font-medium text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
         <Download size={15} aria-hidden="true" />
-        {busy ? 'Gerando prévia…' : metric ? 'Exportar estatística' : 'Exportar área'}
+        {busy ? 'Gerando prévia…' : metric ? 'Exportar indicador' : 'Exportar área'}
       </summary>
       <div className="absolute z-20 mt-2 w-max max-w-[min(16rem,calc(100vw-3rem))] space-y-2 rounded-md border border-border bg-popover p-2 shadow-lg sm:right-0">
         <div className="flex flex-wrap gap-1.5" aria-label="Formatos de exportação" role="group">
@@ -135,23 +144,28 @@ export function SectionExport({ section, metric, scope, period, range, bucket, d
                 <option key={index} value={index}>{index + 1} · {item.name}</option>)}
             </select>
           </label>
-          <p className="rounded-md bg-accent px-3 py-2 text-sm font-medium text-foreground">{[statistic.value, statistic.unit, statistic.source].filter(Boolean).join(' · ')}</p>
+          <div className="flex flex-wrap items-center gap-2 rounded-md bg-accent px-3 py-2 text-sm font-medium text-foreground">
+            {[statistic.value, unitLabel(statistic.unit)].filter(Boolean).join(' · ')}
+            <SourceBadge source={statistic.source as DataSource} />
+          </div>
           {statistic.points.length > 0 ? <>
             <div className="rounded-lg border border-border bg-card p-3">
-              <ApexChart labels={statistic.points.map(point => point.label)}
-              series={[{name: statistic.name, values: statistic.points.map(point => point.value)}]} />
+              <ApexChart labels={statistic.points.map(point => sampleLabel(point.label))}
+              series={[{name: statistic.name, unit: statistic.unit, values: statistic.points.map(point => point.value)}]} />
             </div>
-            <div className="max-h-48 overflow-auto rounded-lg border border-border bg-card" tabIndex={0}>
+            <div className="max-h-48 overflow-auto rounded-lg border border-border bg-card focus-visible:outline-2" tabIndex={0} role="region" aria-label="Amostras da prévia">
               <table className="w-full text-left text-sm">
+                <caption className="sr-only">{statistic.name}</caption>
                 <thead className="sticky top-0 bg-accent text-primary"><tr>
-                  <th className="px-3 py-1">Amostra</th><th className="px-3 py-1">Valor</th>
+                  <th scope="col" className="px-3 py-1">Amostra</th><th scope="col" className="px-3 py-1">Valor{statistic.unit && ` (${unitLabel(statistic.unit)})`}</th>
                 </tr></thead>
                 <tbody>{statistic.points.map((point, index) => <tr key={index} className="border-t border-border even:bg-background">
-                  <td className="px-3 py-1">{point.label}</td><td className="px-3 py-1">{point.value}</td>
+                  <th scope="row" className="px-3 py-1 font-medium">{sampleLabel(point.label)}</th>
+                  <td className="px-3 py-1 tabular-nums">{formatSampleNumber(point.value)}</td>
                 </tr>)}</tbody>
               </table>
             </div>
-          </> : <p>Sem amostras para esta estatística.</p>}
+          </> : <p>Sem amostras para este indicador.</p>}
         </>}
         </div>
         <footer className="flex justify-end border-t border-border bg-card px-6 py-3">

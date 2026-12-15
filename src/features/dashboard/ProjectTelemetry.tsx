@@ -1,34 +1,25 @@
 import { useEffect, useState } from 'react';
-import { ApiError, getMetricCatalog, getCatalogSeries, type CalendarRange, type Environment, type Period } from '@/lib/api';
-import { environmentNames, formatSampleTime, metricTitle, readableLabel, sampleValue } from './metricPresentation';
-import { ApexChart } from './ApexChart';
+import { getCatalogSeries, type CalendarRange, type Environment, type Period } from '@/lib/api';
+import { unitLabel, monitoringError, periodNames, environmentNames, formatSampleTime, metricTitle, readableLabel, sampleValue } from './metricPresentation';
+import { MetricSeriesView } from './MetricSeriesView';
 import { CollectionStatus } from './CollectionStatus';
-import { useAsyncPoll } from '@/lib/useMetrics';
+import { useAsyncPoll, type useActiveCatalog } from '@/lib/useMetrics';
 
 type Props = { env: Environment; period: Period; range?: CalendarRange; periodLabel?: string; onSamples?: () => void };
-type Catalog = Awaited<ReturnType<typeof getMetricCatalog>>;
 
-function message(error: unknown) {
-  if (error instanceof ApiError && error.status === 403) return 'Sem permissão para consultar esta métrica.';
-  return error instanceof Error ? error.message : 'Falha ao consultar o Cloud Monitoring.';
-}
-
-export function ProjectTelemetry({env, period, range, periodLabel, onSamples}: Props) {
-  const [catalog, setCatalog] = useState<Catalog>();
+export function ProjectTelemetry({env, period, range, periodLabel, onSamples, firstPage}: Props & { firstPage: ReturnType<typeof useActiveCatalog> }) {
+  const { data: catalog, error } = firstPage;
   const [selected, setSelected] = useState('');
-  const [error, setError] = useState('');
   useEffect(() => {
-    const controller = new AbortController();
-    getMetricCatalog(env, true, controller.signal).then(result => {
-      if (controller.signal.aborted) return;
-      const saved = localStorage.getItem('gcp.pin.' + result.project + '.' + env);
-      const preferred = result.metrics.find(m => m.type === 'serviceruntime.googleapis.com/api/request_count')
-        ?? result.metrics[0];
-      setCatalog(result);
-      setSelected(saved || preferred?.type || '');
-    }).catch(e => { if (!controller.signal.aborted) setError(message(e)); });
-    return () => controller.abort();
-  }, [env]);
+    if (!catalog) return;
+    const preferred = catalog.metrics.find(m => m.type === 'serviceruntime.googleapis.com/api/request_count')
+      ?? catalog.metrics[0];
+    let saved = null;
+    try {
+      saved = localStorage.getItem('gcp.pin.' + catalog.project + '.' + env);
+    } catch { /* Storage can be disabled. */ }
+    setSelected(saved || preferred?.type || '');
+  }, [catalog, env]);
   useEffect(() => {
     function pin(event: Event) {
       const detail = (event as CustomEvent).detail;
@@ -42,7 +33,7 @@ export function ProjectTelemetry({env, period, range, periodLabel, onSamples}: P
   return <section className="mx-4 my-4 rounded-lg border p-4 md:mx-7">
     <p className="text-xs text-muted-foreground">Fonte · GCP Cloud Monitoring</p>
     <h2 className="font-semibold">Métricas do projeto</h2>
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert">{monitoringError(error)} <button type="button" className="min-h-9 font-medium text-primary underline underline-offset-2" onClick={firstPage.refetch}>Tentar novamente</button></p>}
     {!catalog && !error && <p>Consultando projeto…</p>}
     {catalog && (catalog.metrics.length ? <label>Métrica em destaque
       <select className="my-2 block w-full truncate rounded-md border border-input bg-card p-2 text-sm" value={selected} onChange={e => {
@@ -65,7 +56,7 @@ function Reading({env, period, range, periodLabel, metric, name, project, onSamp
     if (page?.series.some(series => series.points.length)) onSamples?.();
   }, [page, onSamples]);
   if (!page) return <CollectionStatus {...result} hasData={false}
-    detail={result.error ? message(result.error) : undefined} />;
+    detail={result.error ? monitoringError(result.error) : undefined} />;
   const series = page.series.find(s => s.points.length);
   const points = [...(series?.points ?? [])].sort((a, b) => a.interval.end_time.localeCompare(b.interval.end_time));
   const last = points.at(-1);
@@ -78,25 +69,26 @@ function Reading({env, period, range, periodLabel, metric, name, project, onSamp
   return <div className="mt-4 space-y-4 border-t pt-4 text-sm">
     <div>
       <h3 className="text-base font-semibold">{title}</h3>
-      <p className="mt-1 text-muted-foreground">{environmentNames[env]} · {periodLabel && range ? periodLabel : `Últimas ${period}`}{location && ` · ${location}`}</p>
+      <p className="mt-1 text-muted-foreground">{environmentNames[env]} · {periodLabel ?? periodNames[period]}{location && ` · ${location}`}</p>
     </div>
     <CollectionStatus {...result} hasData={Boolean(last)} observedAt={page.end} timeLabel="Fim da janela consultada"
-      detail={result.error ? message(result.error) : undefined} />
+      detail={result.error ? monitoringError(result.error) : undefined} />
     {page.warning && <p role="status" className="text-warning">{page.warning}</p>}
     {page.warnings.map((warning, index) => <p key={index} role="alert" className="text-warning">{warning}</p>)}
     {last && reading ? <>
       <div className="rounded-md bg-muted px-4 py-3">
         <p className="text-xs text-muted-foreground">Última amostra da série exibida</p>
         <p className="mt-1 break-words text-xl font-semibold tabular-nums">
-          {reading.label}{series?.unit && series.unit !== '1' ? ` ${series.unit}` : ''}
+          {reading.label}{series?.unit && series.unit !== '1' ? ` ${unitLabel(series.unit)}` : ''}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
           <time dateTime={last.interval.end_time}>{formatSampleTime(last.interval.end_time)}</time> UTC
         </p>
       </div>
       {values.length > 1 && values.every((value): value is number => value !== undefined) && (
-        <ApexChart labels={points.map(point => formatSampleTime(point.interval.end_time))}
-          series={[{name: title, values}]} />
+        <MetricSeriesView labels={points.map(point => formatSampleTime(point.interval.end_time))}
+          timestamps={points.map(point => Date.parse(point.interval.end_time))}
+          series={[{name: title, unit: series?.unit, values}]} />
       )}
     </> : <p className="text-muted-foreground">Sem amostras nesta página para o período selecionado.</p>}
     <details className="border-t pt-3">

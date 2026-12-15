@@ -3,6 +3,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { Bucket } from '@/lib/api';
 import { ALL_SERVICES, serviceSection } from './dashboardScope';
+import { bucketNames, periodNames } from './metricPresentation';
 import type { Environment, Period } from './mock-data';
 
 type Props = {
@@ -40,51 +41,52 @@ export function FiltersBar({
   search,
   setSearch,
 }: Props) {
-  const showSearch = area !== 'qdrant';
+  const compact = area === 'overview';
+  const showSearch = area !== 'qdrant' && !compact;
   return (
-    <div className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between md:px-7">
-      <p className="text-sm font-semibold">Filtros</p>
-      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+    <div className={compact ? 'px-2 py-2 sm:px-3' : 'flex flex-col gap-2 px-2 py-2 md:flex-row md:items-center md:justify-between md:gap-3 md:px-7 md:py-3'}>
+      <p className={compact ? 'sr-only' : 'text-sm font-semibold'}>Filtros</p>
+      <div className={compact ? 'flex min-w-0 flex-wrap items-center gap-1.5 max-[359px]:gap-1 sm:gap-2' : 'grid min-w-0 grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center'}>
         {/* Period Selector including 1h */}
-        {area !== 'qdrant' && <div className="inline-flex h-10 items-center rounded-md border border-input bg-muted/60 p-1" role="group" aria-label="Período" data-testid="filter-period">
+        {area !== 'qdrant' && <div className="col-span-2 inline-flex h-10 items-center rounded-md border border-input bg-muted/60 p-1" role="group" aria-label="Período" data-testid="filter-period">
           {(['1h', '24h', '7d', '30d'] as Period[]).map((item) => (
             <button
               key={item}
               type="button"
+              aria-label={periodNames[item]}
               aria-pressed={!customPeriodActive && period === item}
               onClick={() => setPeriod(item)}
               data-testid={`button-period-${item}`}
-              className={`h-8 rounded px-3 text-sm font-medium motion-safe:transition-colors ${
-                !customPeriodActive && period === item ? 'bg-card text-primary ring-1 ring-inset ring-border' : 'text-muted-foreground hover:bg-muted'
+              className={`h-8 rounded text-sm font-medium motion-safe:transition-colors ${compact ? 'px-1.5 max-[359px]:px-1 sm:px-3' : 'px-3'} ${
+                !customPeriodActive && period === item ? 'bg-card text-primary ring-1 ring-inset ring-input' : 'text-muted-foreground hover:bg-muted'
               }`}
             >
-              {item}
+              {item.replace(/(h|d)$/, ' $1')}
             </button>
           ))}
         </div>}
-        {area !== 'qdrant' && customPeriod}
+        {area !== 'qdrant' && (compact ? customPeriod : <div className="col-span-2 grid">{customPeriod}</div>)}
 
         {/* Dynamic Bucket Selector */}
-        {area !== 'qdrant' && setBucket && (
+        {area !== 'qdrant' && !compact && setBucket && (
           <Select value={bucket} onValueChange={(val: Bucket) => setBucket(val)}>
-            <SelectTrigger aria-label="Intervalo de agregação" data-testid="select-bucket" className="h-10 w-full border-input bg-card text-sm sm:w-40">
+            <SelectTrigger aria-label="Agrupar por intervalo" data-testid="select-bucket" className="h-10 w-full border-input bg-card text-sm sm:w-52">
               <span className="text-muted-foreground">Agrupar:</span>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="auto">Auto</SelectItem>
-              <SelectItem value="1m">1m</SelectItem>
-              <SelectItem value="5m">5m</SelectItem>
-              <SelectItem value="15m">15m</SelectItem>
-              <SelectItem value="1h">1h</SelectItem>
-              <SelectItem value="6h">6h</SelectItem>
+              {Object.entries(bucketNames).map(([value, label]) => (
+                <SelectItem key={value} value={value}>{label}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
         )}
 
         {/* Environment Selector */}
         <Select value={environment} onValueChange={(value: Environment) => setEnvironment(value)}>
-          <SelectTrigger aria-label="Ambiente" data-testid="select-environment" className="h-10 w-full border-input bg-card text-sm sm:w-[145px]">
+          <SelectTrigger aria-label="Ambiente" data-testid="select-environment" className={compact
+            ? 'h-10 min-w-24 flex-1 gap-1 overflow-hidden border-input bg-card px-2 text-sm sm:w-auto sm:max-w-48 sm:flex-initial'
+            : 'h-10 w-full border-input bg-card text-sm sm:w-[145px]'}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -95,7 +97,7 @@ export function FiltersBar({
         </Select>
 
         {/* Service Selector */}
-        {area !== 'qdrant' && area !== 'sla' && <Select value={service} onValueChange={setService}>
+        {showSearch && area !== 'sla' && <Select value={service} onValueChange={setService}>
           <SelectTrigger aria-label="Serviço" data-testid="select-service" className="h-10 w-full border-input bg-card text-sm sm:w-44">
             <SelectValue />
           </SelectTrigger>
@@ -106,10 +108,10 @@ export function FiltersBar({
             ))}
           </SelectContent>
         </Select>}
-        {collectionScope}
+        {collectionScope && <div className="col-span-2">{collectionScope}</div>}
 
         {/* Search */}
-        {showSearch && <div className="relative w-full sm:w-[240px]">
+        {showSearch && <div className="relative col-span-2 w-full sm:w-[240px]">
           <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
           <Input
             value={search}
@@ -129,7 +131,7 @@ export function FiltersBar({
           )}
         </div>}
         {showSearch && service !== ALL_SERVICES && (
-          <button type="button" className="min-h-9 rounded-md px-2 text-sm font-medium text-primary underline-offset-4 hover:underline"
+          <button type="button" className="col-span-2 min-h-9 rounded-md px-2 text-sm font-medium text-primary underline-offset-4 hover:underline"
             onClick={() => { setSearch(''); setService(ALL_SERVICES); }}>
             Limpar serviço e busca
           </button>

@@ -63,7 +63,7 @@ const SERIES_KEYS: Record<string, string[]> = {
   database: ['qps', 'avg_response_time_ms'],
   cloud: ['cpu_percent', 'uptime_percent', 'memory_percent'],
   storage: ['total_usage', 'bucket_volume_usage_percent', 'iops'],
-  processing: ['queued_jobs', 'running_jobs'],
+  processing: ['queued_jobs', 'running_jobs', 'avg_processing_time_seconds', 'failure_counts'],
   tokens: ['daily_token_count'],
   sla: ['availability_percent', 'error_counts_4xx_5xx'],
 };
@@ -91,6 +91,22 @@ const ptNumber = (value: number, digits = 0) =>
     maximumFractionDigits: digits,
   });
 
+const precisePercent = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 4 });
+
+export function formatAvailabilityPercent(value: number): string {
+  if (!Number.isFinite(value)) return 'Indisponível';
+  const formatted = precisePercent.format(value);
+  if (value < 100 && formatted === '100') return '<100%';
+  if (value > 0 && formatted === '0') return '<0,0001%';
+  return `${formatted}%`;
+}
+
+export function availabilityScope(metricType?: string): string {
+  if (metricType?.startsWith('cloudsql.googleapis.com/')) return 'Cloud SQL';
+  if (metricType?.startsWith('monitoring.googleapis.com/uptime_check/')) return 'Alvos dos testes de disponibilidade';
+  return 'Escopo monitorado';
+}
+
 function compactNumber(value: number): string {
   const abs = Math.abs(value);
   if (abs >= 1_000_000) return `${ptNumber(value / 1_000_000, 2)}M`;
@@ -102,9 +118,10 @@ function compactNumber(value: number): string {
 
 function formatSeconds(value: number): string {
   if (Math.abs(value) >= 60) {
-    const minutes = Math.floor(value / 60);
-    const seconds = Math.round(value % 60);
-    return `${minutes}m ${seconds}s`;
+    const rounded = Math.round(Math.abs(value));
+    const minutes = Math.floor(rounded / 60);
+    const seconds = rounded % 60;
+    return `${value < 0 ? '−' : ''}${minutes} min ${seconds} s`;
   }
   return `${ptNumber(value, 1)} s`;
 }
@@ -119,7 +136,10 @@ export function formatMetricValue(reading: MetricReadingDto): string {
       return `${ptNumber(value, digits)}%`;
     }
     case 'USD':
-      return `$${ptNumber(value, 0)}`;
+    case 'BRL':
+      return (reading.unit === 'BRL' ? 'R$' : '$') + value.toLocaleString('pt-BR', {
+        maximumFractionDigits: 20, minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+      });
     case 'ms': {
       const digits = Number.isInteger(value) ? 0 : Math.abs(value) < 100 ? 1 : 0;
       return `${ptNumber(value, digits)} ms`;
@@ -146,7 +166,7 @@ export function formatMetricValue(reading: MetricReadingDto): string {
     case 'count':
       return compactNumber(value);
     case 'queries/sec':
-      return ptNumber(value, 0);
+      return value.toLocaleString('pt-BR', { maximumSignificantDigits: 21 });
     default:
       return reading.unit
         ? `${compactNumber(value)} ${reading.unit}`
@@ -183,6 +203,13 @@ function normalizeReading(raw: unknown): MetricReadingDto | null {
   if (!raw || typeof raw !== 'object') return null;
   const candidate = raw as Partial<MetricReadingDto> & Record<string, unknown>;
   if (typeof candidate.current_value !== 'number') return null;
+  const technicalSource = candidate.technical_source ?? 'gcp';
+  const source = candidate.source ?? (technicalSource === 'gcp' ? 'gcp' : 'unavailable');
+  const cost = candidate.cost;
+  const monetary = candidate.unit === 'USD' || candidate.unit === 'BRL';
+  const missingRule = monetary && candidate.source === 'estimated' && !candidate.reason?.trim();
+  const validCost = !cost || (cost.currency === candidate.unit && cost.amount === candidate.current_value);
+  const available = candidate.available !== false && source !== 'unavailable' && validCost && !missingRule;
 
   const rawPoints = Array.isArray(candidate.time_series) && candidate.time_series.length > 0
     ? candidate.time_series
@@ -195,6 +222,8 @@ function normalizeReading(raw: unknown): MetricReadingDto | null {
     : rawPoints.map((p) => p.timestamp);
 
   return {
+    technical_source: technicalSource,
+    cost,
     current_value: candidate.current_value,
     unit: typeof candidate.unit === 'string' ? candidate.unit : '',
     status:
@@ -203,20 +232,20 @@ function normalizeReading(raw: unknown): MetricReadingDto | null {
         : candidate.status === 'WARNING'
           ? 'WARNING'
           : 'HEALTHY',
-    time_series: rawPoints,
+    time_series: available ? rawPoints : [],
     change_percentage:
       typeof candidate.change_percentage === 'number' ? candidate.change_percentage : null,
     trend: candidate.trend ?? null,
     min_value: typeof candidate.min_value === 'number' ? candidate.min_value : null,
     max_value: typeof candidate.max_value === 'number' ? candidate.max_value : null,
     avg_value: typeof candidate.avg_value === 'number' ? candidate.avg_value : null,
-    available: candidate.available !== false && candidate.source !== 'unavailable',
-    source: candidate.source ?? 'gcp',
-    reason: candidate.reason ?? null,
+    available,
+    source,
+    reason: missingRule ? 'Regra de estimativa ausente.' : candidate.reason ?? null,
     bucket_seconds: candidate.bucket_seconds ?? null,
     gcp_metric_types: Array.isArray(candidate.gcp_metric_types) ? candidate.gcp_metric_types : [],
-    timestamps: rawTimestamps,
-    resources: Array.isArray(candidate.resources) ? candidate.resources : [],
+    timestamps: available ? rawTimestamps : [],
+    resources: available && Array.isArray(candidate.resources) ? candidate.resources : [],
     metadata:
       candidate.metadata && typeof candidate.metadata === 'object'
         ? (candidate.metadata as Record<string, unknown>)
@@ -376,6 +405,28 @@ export function buildOverviewChart(
   };
 }
 
+const reviewedMetrics: Record<string, { label: string; description: string; service: string }> = {
+  'processing.queued': { label: 'Tarefas na fila', service: 'BigQuery',
+    description: 'Soma das filas por estado pendente. O cartão usa a média do último intervalo observado.' },
+  'processing.running': { label: 'Tarefas em execução', service: 'BigQuery',
+    description: 'Soma das tarefas em execução. O cartão usa a média do último intervalo observado.' },
+  'processing.processing-time': { label: 'Duração média das consultas', service: 'BigQuery',
+    description: 'Média das consultas concluídas com sucesso, ponderada pelo número de execuções observado.' },
+  'processing.failures': { label: 'Consultas com falha', service: 'BigQuery',
+    description: 'Soma das consultas com status de conclusão de erro nos intervalos observados.' },
+  'sla.errors': { label: 'Erros HTTP 4xx / 5xx', service: 'Plataforma',
+    description: 'A contagem HTTP disponível é específica dos serviços Cloud Run.' },
+  'sla.peak': { label: 'Pico observado de CPU', service: 'Compute Engine',
+    description: 'Maior uso de CPU entre as VMs e os intervalos com amostras na janela selecionada.' },
+  'sla.growth': { label: 'Crescimento do tráfego', service: 'Plataforma',
+    description: 'A comparação de tráfego disponível é específica dos serviços Cloud Run.' },
+};
+
+const monitoredServices: Record<string, string> = {
+  database: 'Cloud SQL', cloud: 'Compute Engine', storage: 'Cloud Storage',
+  processing: 'BigQuery', tokens: 'Vertex AI',
+};
+
 /**
  * Return a copy of the dashboard sections with live backend readings applied.
  * Any metric without a matching backend field keeps its demo value.
@@ -400,24 +451,47 @@ export function applyOverviewToSections(
       const source = overview.data_source === 'demo' ? 'demo' : reading.source ?? 'gcp';
       const isCost = (section.id === 'cloud' && metric.id === 'cost') || (section.id === 'tokens' && metric.id === 'model-cost');
 
+      const isDemo = source === 'demo';
+      const isGcp = !isDemo && reading.technical_source === 'gcp';
+      const type = isGcp ? reading.gcp_metric_types?.[0] : undefined;
+      const reviewed = isGcp ? reviewedMetrics[`${section.id}.${metric.id}`] : undefined;
+      const isAvailability = section.id === 'sla' && metric.id === 'availability';
+      const metadata = reading.metadata;
+
       return {
         ...metric,
+        ...(reviewed && { description: reviewed.description }),
+        ...(isAvailability && isGcp && {
+          description: 'Média das leituras por alvo e intervalo observado. O SLI por serviço Cloud Run usa a proporção de sondagens bem-sucedidas.',
+        }),
+        monitoredService: !isGcp ? undefined : isAvailability ? availabilityScope(type) : reviewed?.service ?? monitoredServices[section.id],
+        metricType: isDemo ? undefined : type,
+        windowStart: typeof metadata.window_start === 'string' ? metadata.window_start : undefined,
+        windowEnd: typeof metadata.window_end === 'string' ? metadata.window_end : undefined,
+        collectedAt: typeof metadata.collected_at === 'string' ? metadata.collected_at : undefined,
+        observedBuckets: typeof metadata.observed_buckets === 'number' ? metadata.observed_buckets : undefined,
+        sampleCount: typeof metadata.sample_count === 'number' ? metadata.sample_count : undefined,
         label: isCost && source !== 'demo'
           ? source === 'estimated'
-            ? metric.id === 'cost' ? 'Custo estimado' : 'Custo estimado / modelo'
-            : metric.id === 'cost' ? 'Custo de infraestrutura' : 'Custo / modelo'
-          : metric.label,
+            ? metric.id === 'cost' ? 'Custo estimado' : 'Custo estimado por modelo'
+            : metric.id === 'cost' ? 'Custo de infraestrutura' : 'Custo por modelo'
+          : reviewed?.label ?? (isAvailability && !isDemo ? 'Disponibilidade média observada' : metric.label),
         unit: reading.unit,
-        value: isAvailable ? formatMetricValue(reading) : 'Indisponível',
+        value: isAvailable
+          ? reading.unit === '%' && ((section.id === 'sla' && metric.id === 'availability') || (section.id === 'cloud' && metric.id === 'uptime'))
+            ? formatAvailabilityPercent(reading.current_value)
+            : formatMetricValue(reading)
+          : 'Indisponível',
         change: isAvailable ? formatChange(reading) : '—',
         trend: isAvailable ? trendOf(reading) : 'flat',
-        severity: isAvailable ? severityOf(reading) : undefined,
+        severity: isAvailable && source !== 'estimated' ? severityOf(reading) : undefined,
         action: isAvailable ? alert?.suggested_action ?? (source === 'demo' ? metric.action : undefined) : undefined,
         isLive: true,
+        technicalSource: reading.technical_source,
         available: isAvailable,
         source,
         provider: source !== 'demo' && typeof reading.metadata.provider === 'string'
-          ? reading.metadata.provider : undefined,
+          ? reading.metadata.provider : !isDemo && type ? 'Cloud Monitoring' : undefined,
         reason: reading.reason ?? null,
         timestamps:
           reading.time_series.length > 0
@@ -452,7 +526,8 @@ export function applyOverviewToSections(
 /** Convenience accessor for the platform availability KPI. */
 export function getOverviewAvailability(overview: OverviewResponse | null): string | null {
   const reading = getCategoryReading(overview, 'sla', 'availability_percent');
-  return reading && reading.available !== false && reading.source !== 'unavailable' ? formatMetricValue(reading) : null;
+  return reading?.available && (overview?.data_source === 'demo' || reading.source === 'gcp' || reading.source === 'cache')
+    ? formatAvailabilityPercent(reading.current_value) : null;
 }
 
 /** Convenience accessor for the platform availability change KPI. */

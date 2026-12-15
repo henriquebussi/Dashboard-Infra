@@ -258,9 +258,7 @@ def test_sla_falls_back_to_weighted_api_success(monkeypatch, success, failed, ex
     monkeypatch.setattr(service._gcp, "query_metric", query)
     monkeypatch.setattr(service._gcp, "get_slow_query_logs", AsyncMock(side_effect=RuntimeError))
     filters = DashboardFilterParams()
-    cloud = asyncio.run(service.build_cloud_metrics(filters, "test-project", Environment.PROD))
-    database = asyncio.run(service.build_database_metrics(filters, "test-project", Environment.PROD))
-    sla = asyncio.run(service.build_sla_metrics(filters, "test-project", Environment.PROD, cloud, database))
+    sla = asyncio.run(service.build_sla_metrics(filters, "test-project", Environment.PROD))
     assert not sla.availability_percent.available
     if expected is None:
         assert sla.api_success_percent is None or not sla.api_success_percent.available
@@ -320,3 +318,39 @@ def test_processing_chart_definitions_use_bigquery_job_state(field, state):
     definition = METRIC_DEFINITIONS[f"processing.{field}"]
     assert definition.gcp_metric_types == ["bigquery.googleapis.com/job/num_in_flight"]
     assert definition.filter_template == f'metric.labels.state="{state}"'
+
+
+@pytest.mark.parametrize(("metric_id", "points", "expected"), [
+    ("processing.avg_processing_time_seconds", [(120, 1), (200, 3)], 180),
+    ("processing.failure_counts", [(4, None), (2, None)], 6),
+    ("sla.peak_usage_percent", [(91, None), (12, None)], 91),
+    ("sla.peak_usage_percent", [(0, None), (0, None)], 0),
+])
+def test_reviewed_metrics_use_their_window_aggregation(monkeypatch, metric_id, points, expected):
+    from datetime import timedelta
+    from services.gcp_service import MetricPoint, MetricSeries
+
+    cache = MagicMock()
+
+    async def read_cache(*, fetcher, **_kwargs):
+        return await fetcher(), False
+
+    cache.get_or_fetch_with_meta = AsyncMock(side_effect=read_cache)
+    service = CachedGCPMetricsService("test-project", cache, project_map={"PROD": "test-project"})
+
+    async def query(*, metric_type, end_time, **_kwargs):
+        return [MetricSeries(metric_type, "", "", "", [
+            MetricPoint(end_time - timedelta(minutes=len(points) - index), value, sample_count=count)
+            for index, (value, count) in enumerate(points)
+        ])]
+
+    monkeypatch.setattr(service._gcp, "query_metric", query)
+    reading = asyncio.run(service.get_reading_for_definition(
+        METRIC_DEFINITIONS[metric_id], DashboardFilterParams(), "test-project", Environment.PROD,
+    ))
+    assert reading.available and reading.current_value == expected
+    assert reading.metadata["observed_buckets"] == 2
+    assert reading.metadata["window_start"] < reading.metadata["window_end"]
+    if metric_id == "processing.avg_processing_time_seconds":
+        assert reading.unit == "s"
+        assert reading.metadata["sample_count"] == 4

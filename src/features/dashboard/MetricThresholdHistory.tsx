@@ -1,3 +1,4 @@
+import { formatSampleTime } from './metricPresentation';
 import { useEffect, useId, useState } from 'react';
 import { History } from 'lucide-react';
 import { getThresholdHistory, type ConfigurationAuditEntry } from '@/lib/api';
@@ -43,7 +44,7 @@ export function MetricThresholdHistory({metricName, revision}: {metricName: stri
         <ul className="divide-y divide-border">
           {entries.map(entry => <li key={entry.log_id} className="py-2">
             <p className="font-medium">{entry.user_id} · {entry.action_type === 'THRESHOLD_CREATE' ? 'Criou a regra' : 'Atualizou a regra'}</p>
-            <time className="text-xs text-muted-foreground" dateTime={entry.timestamp}>{new Date(entry.timestamp).toLocaleString('pt-BR')}</time>
+            <time className="text-xs text-muted-foreground" dateTime={entry.timestamp}>{formatSampleTime(entry.timestamp)} UTC</time>
             <p>Antes · {describeRule(entry.previous_value)}</p>
             <p>Depois · {describeRule(entry.new_value)}</p>
           </li>)}

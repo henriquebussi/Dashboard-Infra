@@ -42,6 +42,7 @@ class MetricDefinition:
     window_seconds: Optional[int] = None
     candidate_aligners: Dict[str, str] = field(default_factory=dict)
     average_over_period: bool = False
+    period_aggregation: str = "latest"
     resource_filter_label: Optional[str] = None
 
 
@@ -142,8 +143,8 @@ METRIC_DEFINITIONS: Dict[str, MetricDefinition] = {
         reducer="REDUCE_MEAN",
         unit="%",
         group_by_fields=["resource.labels.database_id"],
-        value_transform=lambda v: round(v * 100.0, 2) if v <= 1.0 else round(v, 2),
-        description="Cloud SQL vCPU utilization pressure percentage (0.0 to 100.0%)",
+        value_transform=lambda ratio: ratio * 100.0,
+        description="Cloud SQL vCPU utilization relative to reserved CPU, in percent",
     ),
     "database.replication_lag_seconds": MetricDefinition(
         id="database.replication_lag_seconds",
@@ -184,8 +185,8 @@ METRIC_DEFINITIONS: Dict[str, MetricDefinition] = {
         reducer="REDUCE_MEAN",
         unit="%",
         group_by_fields=["resource.labels.instance_id"],
-        value_transform=lambda v: round(v * 100.0, 2) if v <= 1.0 else round(v, 2),
-        description="Average vCPU core utilization percentage across VMs (0.0 to 100.0%)",
+        value_transform=lambda ratio: ratio * 100.0,
+        description="Average vCPU core utilization across VMs, in percent",
     ),
     "cloud.memory_percent": MetricDefinition(
         id="cloud.memory_percent",
@@ -409,41 +410,36 @@ METRIC_DEFINITIONS: Dict[str, MetricDefinition] = {
         id="processing.avg_processing_time_seconds",
         category="processing",
         field_name="avg_processing_time_seconds",
-        gcp_metric_types=[
-            "bigquery.googleapis.com/query/execution_times",
-        ],
-        aligner="ALIGN_PERCENTILE_95",
-        reducer="REDUCE_MEAN",
+        gcp_metric_types=["bigquery.googleapis.com/query/execution_times"],
+        aligner="ALIGN_SUM",
+        reducer="REDUCE_NONE",
         unit="s",
-        value_transform=lambda v: round(v / 1000.0, 2) if v > 100.0 else round(v, 2),  # ms to s
-        description="P95 / average query execution duration from dispatch to completion in seconds",
+        period_aggregation="weighted_mean",
+        filter_template='resource.type="bigquery_project"',
+        description="Mean duration of successful BigQuery queries, weighted by query count",
     ),
     "processing.failure_counts": MetricDefinition(
         id="processing.failure_counts",
         category="processing",
         field_name="failure_counts",
-        gcp_metric_types=[
-            "bigquery.googleapis.com/query/execution_count",
-        ],
-        aligner="ALIGN_DELTA",
+        gcp_metric_types=["bigquery.googleapis.com/query/execution_count_v2"],
+        aligner="ALIGN_SUM",
         reducer="REDUCE_SUM",
-        filter_template='metric.labels.execution_status="FAILURE"',
+        filter_template='metric.labels.status!="ok" AND metric.labels.status!=""',
         unit="count",
-        description="Count of failed or timed-out BigQuery jobs within the reporting window",
+        period_aggregation="sum",
+        description="Total BigQuery queries whose reported completion status is not ok",
     ),
     "processing.bq_scanned_bytes": MetricDefinition(
         id="processing.bq_scanned_bytes",
         category="processing",
         field_name="bq_scanned_bytes",
-        gcp_metric_types=[
-            "bigquery.googleapis.com/query/scanned_bytes",
-            "bigquery.googleapis.com/storage/stored_bytes",
-        ],
+        gcp_metric_types=["bigquery.googleapis.com/query/scanned_bytes"],
         aligner="ALIGN_RATE",
         reducer="REDUCE_SUM",
         unit="MB/s",
-        value_transform=lambda v: round(v / (1024.0**2), 2),
-        description="Data volume scanned by BigQuery queries in Megabytes per second",
+        value_transform=lambda v: v / 1_000_000,
+        description="Bytes scanned by BigQuery queries, in decimal megabytes per second",
     ),
 
     # ── Token Usage & LLM (Vertex AI) ───────────────────────────────────────
@@ -529,25 +525,24 @@ METRIC_DEFINITIONS: Dict[str, MetricDefinition] = {
         id="sla.error_counts_4xx_5xx",
         category="sla",
         field_name="error_counts_4xx_5xx",
-        gcp_metric_types=[],  # Derived from Cloud Logging severity>=ERROR
+        gcp_metric_types=[],
         aligner="ALIGN_DELTA",
         reducer="REDUCE_SUM",
         unit="count",
-        description="HTTP 4xx and 5xx responses require an HTTP status metric; severity logs are a separate signal",
+        unavailable_reason="Sem contagem HTTP para toda a plataforma. Consulte 4xx e 5xx dos serviços Cloud Run na aba Geral / SLA.",
+        description="HTTP 4xx and 5xx responses require an HTTP status metric",
     ),
     "sla.peak_usage_percent": MetricDefinition(
         id="sla.peak_usage_percent",
         category="sla",
         field_name="peak_usage_percent",
-        gcp_metric_types=[
-            "compute.googleapis.com/instance/cpu/utilization",
-            "cloudsql.googleapis.com/database/cpu/utilization",
-        ],
+        gcp_metric_types=["compute.googleapis.com/instance/cpu/utilization"],
         aligner="ALIGN_MAX",
         reducer="REDUCE_MAX",
         unit="%",
-        value_transform=lambda v: min(100.0, max(0.0, round(v * 100.0, 2) if v <= 1.0 else round(v, 2))),
-        description="Highest observed system resource saturation percentage in the reporting window",
+        period_aggregation="max",
+        value_transform=lambda ratio: ratio * 100.0,
+        description="Maximum observed Compute Engine CPU utilization over the reporting window",
     ),
     "sla.growth_trend_percent": MetricDefinition(
         id="sla.growth_trend_percent",
@@ -557,7 +552,7 @@ METRIC_DEFINITIONS: Dict[str, MetricDefinition] = {
         aligner="ALIGN_RATE",
         reducer="REDUCE_SUM",
         unit="%",
-        unavailable_reason="Growth percentage needs a defined workload signal and comparison period",
+        unavailable_reason="Sem série agregada da plataforma. Consulte o crescimento de tráfego dos serviços Cloud Run na aba Geral / SLA.",
         description="Relative workload growth over a comparison period",
     ),
 }

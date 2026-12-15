@@ -36,44 +36,44 @@ const SOURCE_META: Record<DataSource, SourceMetadata> = {
     dotBg: 'bg-primary',
     badgeBg: 'bg-accent',
     badgeText: 'text-primary',
-    badgeLabel: 'GCP Live',
-    label: 'GCP Live',
-    detail: 'Telemetria obtida em tempo real via GCP Cloud Monitoring.',
+    badgeLabel: 'GCP real',
+    label: 'GCP real',
+    detail: 'Leitura do GCP. Confira a janela e o horário da última amostra.',
   },
   live: {
     dot: 'bg-primary',
     dotBg: 'bg-primary',
     badgeBg: 'bg-accent',
     badgeText: 'text-primary',
-    badgeLabel: 'GCP Live',
-    label: 'GCP Live',
-    detail: 'Telemetria obtida em tempo real via GCP Cloud Monitoring.',
+    badgeLabel: 'GCP real',
+    label: 'GCP real',
+    detail: 'Leitura do GCP. Confira a janela e o horário da última amostra.',
   },
   api: {
     dot: 'bg-primary',
     dotBg: 'bg-primary',
     badgeBg: 'bg-accent',
     badgeText: 'text-primary',
-    badgeLabel: 'GCP Live',
-    label: 'GCP Live',
-    detail: 'Valores reais do backend GCP.',
+    badgeLabel: 'GCP real',
+    label: 'GCP real',
+    detail: 'Leituras do GCP recebidas pela API do painel.',
   },
   cache: {
     dot: 'bg-warning',
     dotBg: 'bg-warning',
     badgeBg: 'bg-warning/10',
     badgeText: 'text-warning',
-    badgeLabel: 'Cache Redis',
-    label: 'Cache Redis',
-    detail: 'Servido pelo cache Redis acelerado (<2s SLA).',
+    badgeLabel: 'Cache',
+    label: 'Cache',
+    detail: 'Leitura real armazenada em cache. Confira o horário da coleta.',
   },
   estimated: {
     dot: 'bg-chart-5',
     dotBg: 'bg-chart-5',
     badgeBg: 'bg-chart-5/15',
-    badgeText: 'text-chart-5',
-    badgeLabel: 'Estimated',
-    label: 'Estimated',
+    badgeText: 'text-estimated',
+    badgeLabel: 'Estimado',
+    label: 'Estimado',
     detail: 'Métrica estimada por amostragem limitada ou cálculo local.',
   },
   unavailable: {
@@ -92,15 +92,15 @@ const SOURCE_META: Record<DataSource, SourceMetadata> = {
     badgeText: 'text-muted-foreground dark:text-muted-foreground',
     badgeLabel: 'Indisponível',
     label: 'Indisponível',
-    detail: 'Nenhuma fonte real disponível para esta estatística.',
+    detail: 'Nenhuma fonte real disponível para este indicador.',
   },
   demo: {
     dot: 'bg-muted-foreground',
     dotBg: 'bg-muted-foreground',
     badgeBg: 'bg-muted',
     badgeText: 'text-muted-foreground',
-    badgeLabel: 'Demo',
-    label: 'Demo',
+    badgeLabel: 'Simulado',
+    label: 'Simulado',
     detail: 'Dados sintéticos de demonstração.',
   },
   mock: {
@@ -108,8 +108,8 @@ const SOURCE_META: Record<DataSource, SourceMetadata> = {
     dotBg: 'bg-muted-foreground',
     badgeBg: 'bg-muted',
     badgeText: 'text-muted-foreground',
-    badgeLabel: 'Demo',
-    label: 'Demo',
+    badgeLabel: 'Simulado',
+    label: 'Simulado',
     detail: 'Dados sintéticos de demonstração.',
   },
 };
@@ -143,7 +143,6 @@ export function SourceDot({ source, className }: Props) {
   );
 }
 
-/** Explicit badge displaying provenance: GCP Live, Cache Redis, Estimated, Unavailable, Demo. */
 export function SourceBadge({ source, className, provider }: Props) {
   const meta = SOURCE_META[source] ?? SOURCE_META.offline;
   const label = provider && source === 'gcp' ? provider : meta.badgeLabel;
@@ -152,7 +151,7 @@ export function SourceBadge({ source, className, provider }: Props) {
       <TooltipTrigger asChild>
         <span
           data-testid={`source-badge-${source}`}
-          className={`inline-flex cursor-help items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider ${meta.badgeBg} ${meta.badgeText} ${className ?? ''}`}
+          className={`inline-flex cursor-help items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium ${meta.badgeBg} ${meta.badgeText} ${className ?? ''}`}
         >
           <span className={`h-1.5 w-1.5 rounded-full ${meta.dotBg}`} />
           {label}

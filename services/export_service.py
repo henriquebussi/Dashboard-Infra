@@ -11,24 +11,19 @@ import csv
 import io
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Tuple, Union
 
 import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-from reportlab.lib.pagesizes import letter
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from services.pdf_report import overview_pdf
 
 from schemas import (
-    AlertRule,
-    AlertSeverity,
     DashboardMetricsPayload,
     MetricReading,
-    MetricStatus,
+    OperationalHealth,
+    summarize_monitoring,
 )
 
 
@@ -65,24 +60,88 @@ def _extract_metric_rows(payload: DashboardMetricsPayload) -> List[Dict[str, Any
     return rows
 
 
+_REVIEWED_READING_LABELS = {
+    "avg_processing_time_seconds": "Duração média de consultas bem-sucedidas · BigQuery",
+    "failure_counts": "Consultas com falha · BigQuery",
+    "availability_percent": "Disponibilidade média dos alvos observados",
+    "peak_usage_percent": "Pico observado de CPU · Compute Engine",
+    "error_counts_4xx_5xx": "Erros HTTP 4xx / 5xx · Plataforma",
+    "growth_trend_percent": "Crescimento do tráfego · Plataforma",
+}
+
+
 def _category_rows(category, source):
     rows = []
     for name, reading in category:
         if not isinstance(reading, MetricReading):
             continue
         available = reading.available and reading.source != "unavailable"
+        cost = reading.cost
+        if cost is not None:
+            available = cost.amount is not None
         change = reading.change_percentage if available else None
+        metadata = reading.metadata
+        context = [reading.reason] if reading.reason else []
+        if reading.gcp_metric_types:
+            context.append("Fonte: " + ", ".join(reading.gcp_metric_types))
+        if metadata.get("window_start") and metadata.get("window_end"):
+            context.append(f"Janela: {metadata['window_start']} a {metadata['window_end']}")
+        if metadata.get("observed_buckets") is not None:
+            context.append(f"Cobertura: {metadata['observed_buckets']} intervalos observados")
+        if metadata.get("sample_count") is not None:
+            context.append(f"Amostras: {metadata['sample_count']}")
+        if metadata.get("collected_at"):
+            context.append(f"Coleta: {metadata['collected_at']}")
+        label = name.replace("_", " ").title()
         rows.append({
-            "metric": name.replace("_", " ").title(),
+            "metric": _REVIEWED_READING_LABELS.get(name, label) if source != "demo" else label,
             "field": name,
             "current_value": reading.current_value if available else "Indisponível",
             "unit": getattr(reading.unit, "value", reading.unit),
-            "status": reading.status.value if available else "N/A",
+            "status": reading.status.value if available and (source == "demo" or reading.source in ("gcp", "cache")) else "N/A",
             "change_pct": f"{change:+.1f}%" if change is not None else "N/A",
             "source": "demo" if source == "demo" else reading.source if available else "unavailable",
             "available": "Sim" if available else "Não",
-            "reason": reading.reason or "",
+            "reason": " · ".join(context),
         })
+    return rows
+
+
+def _monitoring_rows(payload: DashboardMetricsPayload):
+    summary = payload.summarize_monitoring()
+    collection = {
+        "complete": "Coleta concluída",
+        "partial": "Coleta parcial",
+        "no_samples": "Sem amostras",
+        "failed": "Falha na coleta",
+        "demo": "Demonstração",
+    }[summary.collection]
+    availability = payload.sla.availability_percent
+    metric = next(iter(availability.gcp_metric_types), "") if availability else ""
+    if payload.data_source == "demo":
+        availability_scope = "Demonstração"
+    elif not availability.available or availability.source not in ("gcp", "cache"):
+        availability_scope = "Sem medição"
+    elif metric.startswith("cloudsql.googleapis.com/"):
+        availability_scope = "Cloud SQL"
+    elif metric.startswith("monitoring.googleapis.com/uptime_check/"):
+        availability_scope = "Alvos dos testes de disponibilidade"
+    else:
+        availability_scope = "Escopo monitorado"
+    rows = [
+        ("Saúde operacional", summary.health.label),
+        ("Cobertura operacional", f"{summary.observed} de {summary.total} indicadores"),
+        ("Coleta do resumo", collection),
+        ("Origem do resumo", {
+            "gcp": "Cloud Monitoring e Logging", "cache": "Cache GCP", "demo": "Demonstração",
+            "estimated": "Estimativa", "unavailable": "Indisponível",
+        }.get(payload.data_source, payload.data_source)),
+        ("Falhas de coleta", summary.failed),
+        ("Escopo da disponibilidade", availability_scope),
+    ]
+    api_success = payload.sla.api_success_percent
+    if api_success and api_success.available and api_success.source in ("gcp", "cache"):
+        rows.append(("Respostas 2xx das APIs GCP (%)", api_success.current_value))
     return rows
 
 
@@ -105,6 +164,7 @@ def to_csv_bytes(payload: DashboardMetricsPayload) -> bytes:
     writer.writerow(["# Environment", payload.filter_params.environment.value])
     writer.writerow(["# Time Period", payload.filter_params.time_period.value])
     writer.writerow(["# Overall Status", payload.aggregate_status.value])
+    writer.writerows((f"# {label}", value) for label, value in _monitoring_rows(payload))
     writer.writerow(["# Data Source", getattr(payload, "data_source", "gcp")])
     if getattr(payload, "environment_scope", None):
         writer.writerow(["# Environment Scope", payload.environment_scope])
@@ -241,6 +301,8 @@ def to_excel_bytes(payload: DashboardMetricsPayload) -> bytes:
     ws_ov.append(["Time Period", payload.filter_params.time_period.value])
     ws_ov.append(["Aggregate Platform Health", payload.aggregate_status.value])
     ws_ov.append(["Active Critical/Warning Alerts", len(payload.active_alerts)])
+    for line in _monitoring_rows(payload):
+        ws_ov.append(line)
 
     for row_idx in range(4, 8):
         ws_ov.cell(row_idx, 1).font = bold_cell_font
@@ -249,7 +311,7 @@ def to_excel_bytes(payload: DashboardMetricsPayload) -> bytes:
         if ws_ov.cell(row_idx, 1).value == "Aggregate Platform Health":
             st = payload.aggregate_status
             ws_ov.cell(row_idx, 2).fill = (
-                crit_fill if st == MetricStatus.CRITICAL else warn_fill if st == MetricStatus.WARNING else healthy_fill
+                crit_fill if st == OperationalHealth.CRITICAL else warn_fill if st == OperationalHealth.WARNING else healthy_fill if st == OperationalHealth.HEALTHY else stripe_fill
             )
     ws_ov.append([])
 
@@ -306,7 +368,7 @@ def to_excel_bytes(payload: DashboardMetricsPayload) -> bytes:
 
         ws.append([f"GCP Observatory - {tab_title} Telemetry"])
         ws.cell(1, 1).font = title_font
-        ws.append([f"Resource Scope: {cat_obj.resource_id or 'Fleet-wide'} | Status: {cat_obj.overall_status.value}"])
+        ws.append([f"Resource Scope: {cat_obj.resource_id or 'Fleet-wide'} | Status: {summarize_monitoring(cat_obj.operational_readings(), demo=payload.data_source == "demo").health.label}"])
         ws.cell(2, 1).font = bold_cell_font
         ws.append([])
 
@@ -393,229 +455,7 @@ def to_excel_bytes(payload: DashboardMetricsPayload) -> bytes:
 
 
 def to_pdf_bytes(payload: DashboardMetricsPayload) -> bytes:
-    """Convert metric dataset into a formatted executive summary PDF report.
-
-    Features GCP-branded styling, aggregate health status banners, tabular metric
-    summaries, and highlighted remediation instructions for active alerts.
-    """
-    buffer = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buffer,
-        pagesize=letter,
-        leftMargin=36,
-        rightMargin=36,
-        topMargin=36,
-        bottomMargin=36,
-    )
-
-    styles = getSampleStyleSheet()
-
-    # Custom styles
-    title_style = ParagraphStyle(
-        "DocTitle",
-        parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=18,
-        leading=22,
-        textColor=colors.HexColor("#1A73E8"),
-    )
-    subtitle_style = ParagraphStyle(
-        "DocSubtitle",
-        parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=10,
-        leading=14,
-        textColor=colors.HexColor("#5F6368"),
-    )
-    section_h2 = ParagraphStyle(
-        "SectionH2",
-        parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=12,
-        leading=16,
-        textColor=colors.HexColor("#202124"),
-        spaceBefore=10,
-        spaceAfter=6,
-    )
-    cell_body = ParagraphStyle(
-        "CellBody",
-        parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=8.5,
-        leading=11,
-        textColor=colors.HexColor("#202124"),
-    )
-    cell_bold = ParagraphStyle(
-        "CellBold",
-        parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=8.5,
-        leading=11,
-        textColor=colors.HexColor("#202124"),
-    )
-    alert_action_style = ParagraphStyle(
-        "AlertAction",
-        parent=styles["Normal"],
-        fontName="Helvetica-Oblique",
-        fontSize=8.0,
-        leading=10,
-        textColor=colors.HexColor("#3C4043"),
-    )
-
-    elements: List[Any] = []
-
-    # Title & Subtitle Banner
-    elements.append(Paragraph("GCP FinOps & Infrastructure Observatory", title_style))
-    gen_time = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    elements.append(
-        Paragraph(
-            f"Executive Operational & Cost Telemetry Report · Generated: {gen_time} · "
-            f"Env: <b>{payload.filter_params.environment.value}</b> · Scope: <b>{payload.filter_params.time_period.value}</b>",
-            subtitle_style,
-        )
-    )
-    elements.append(Spacer(1, 12))
-
-    # Aggregate Health Banner Table
-    agg_st = payload.aggregate_status.value
-    st_bg = (
-        colors.HexColor("#FCE8E6")
-        if agg_st == "CRITICAL"
-        else colors.HexColor("#FEF7E0")
-        if agg_st == "WARNING"
-        else colors.HexColor("#E6F4EA")
-    )
-    st_fg = (
-        colors.HexColor("#C5221F")
-        if agg_st == "CRITICAL"
-        else colors.HexColor("#B06000")
-        if agg_st == "WARNING"
-        else colors.HexColor("#137333")
-    )
-
-    health_data = [
-        [
-            Paragraph("<b>Overall System Status</b>", cell_bold),
-            Paragraph(f"<font color='{st_fg.hexval()}'><b>{agg_st}</b></font>", cell_bold),
-            Paragraph("<b>Active Incident Alerts</b>", cell_bold),
-            Paragraph(f"<b>{len(payload.active_alerts)} triggered</b>", cell_bold),
-        ]
-    ]
-    health_table = Table(health_data, colWidths=[130, 140, 130, 140])
-    health_table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F1F3F4")),
-                ("BACKGROUND", (1, 0), (1, 0), st_bg),
-                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#DADCE0")),
-                ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#DADCE0")),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-            ]
-        )
-    )
-    elements.append(health_table)
-    elements.append(Spacer(1, 14))
-
-    # Section 1: Active Alerts & Prescribed Action items
-    if payload.active_alerts:
-        elements.append(Paragraph("Active Alerts & Actionable Prescriptions", section_h2))
-        alert_rows = [
-            [
-                Paragraph("<b>Severity</b>", cell_bold),
-                Paragraph("<b>Metric / Resource</b>", cell_bold),
-                Paragraph("<b>Value</b>", cell_bold),
-                Paragraph("<b>Prescribed Remediation Action</b>", cell_bold),
-            ]
-        ]
-        for a in payload.active_alerts:
-            sev = a.severity.value if hasattr(a.severity, "value") else str(a.severity)
-            s_color = "#C5221F" if sev == "CRITICAL" else "#B06000"
-            alert_rows.append(
-                [
-                    Paragraph(f"<font color='{s_color}'><b>{sev}</b></font>", cell_bold),
-                    Paragraph(f"{a.metric_id}<br/><i>{a.resource_id or 'fleet'}</i>", cell_body),
-                    Paragraph(f"<b>{a.current_value}</b>", cell_body),
-                    Paragraph(a.suggested_action, alert_action_style),
-                ]
-            )
-        alert_table = Table(alert_rows, colWidths=[65, 130, 45, 300])
-        alert_table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#202124")),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                    ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#DADCE0")),
-                    ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#E8EAED")),
-                    ("TOPPADDING", (0, 0), (-1, -1), 5),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-                ]
-            )
-        )
-        elements.append(alert_table)
-        elements.append(Spacer(1, 14))
-
-    # Section 2: Metric Readings Snapshot
-    elements.append(Paragraph("Infrastructure Telemetry Snapshot", section_h2))
-    metric_rows = [
-        [
-            Paragraph("<b>Category</b>", cell_bold),
-            Paragraph("<b>Metric</b>", cell_bold),
-            Paragraph("<b>Value</b>", cell_bold),
-            Paragraph("<b>Unit</b>", cell_bold),
-            Paragraph("<b>Status</b>", cell_bold),
-            Paragraph("<b>Change</b>", cell_bold),
-            Paragraph("<b>Source</b>", cell_bold),
-        ]
-    ]
-
-    all_metrics = _extract_metric_rows(payload)
-    for idx, m in enumerate(all_metrics):
-        st = m["status"]
-        st_color = "#C5221F" if st == "CRITICAL" else "#B06000" if st == "WARNING" else "#137333" if st == "HEALTHY" else "#64748B"
-        bg = colors.HexColor("#F8F9FA") if idx % 2 == 1 else colors.white
-        metric_rows.append(
-            [
-                Paragraph(m["category"], cell_body),
-                Paragraph(m["metric"], cell_body),
-                Paragraph(f"<b>{m['current_value']}</b>", cell_body),
-                Paragraph(m["unit"], cell_body),
-                Paragraph(f"<font color='{st_color}'><b>{st}</b></font>", cell_bold),
-                Paragraph(m["change_pct"], cell_body),
-                Paragraph(m["source"], cell_body),
-            ]
-        )
-
-    metric_table = Table(metric_rows, colWidths=[80, 130, 60, 60, 70, 60, 80])
-    metric_table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1A73E8")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#DADCE0")),
-                ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#E8EAED")),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ]
-        )
-    )
-    elements.append(metric_table)
-    elements.append(Spacer(1, 18))
-
-    # Footer note
-    footer_text = Paragraph(
-        "<font size='7' color='#70757A'>Confidential · Internal Google Cloud Platform FinOps Observatory "
-        "· Generated automatically via FastAPI export handler.</font>",
-        ParagraphStyle("FootNote", parent=styles["Normal"], alignment=TA_CENTER),
-    )
-    elements.append(footer_text)
-
-    doc.build(elements)
-    return buffer.getvalue()
+    return overview_pdf(payload, _monitoring_rows(payload), _extract_metric_rows(payload))
 
 
 # ----------------------------------------------------------------------------

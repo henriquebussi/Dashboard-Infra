@@ -1,5 +1,5 @@
 import type { CalendarRange } from '@/lib/calendarRange';
-import type { Bucket } from '@/lib/api';
+import type { Bucket, MetricProvenance, TechnicalSource } from '@/lib/api';
 
 export type Period = '1h' | '24h' | '7d' | '30d';
 export type Environment = 'Produção' | 'Homologação' | 'Desenvolvimento';
@@ -29,7 +29,15 @@ export type Metric = {
   isLive?: boolean;
   available?: boolean;
   provider?: string;
-  source?: 'gcp' | 'cache' | 'demo' | 'unavailable' | 'estimated';
+  monitoredService?: string;
+  metricType?: string;
+  windowStart?: string;
+  windowEnd?: string;
+  collectedAt?: string;
+  observedBuckets?: number;
+  sampleCount?: number;
+  technicalSource?: TechnicalSource;
+  source?: MetricProvenance;
   reason?: string | null;
 };
 
@@ -39,7 +47,7 @@ export type SectionData = {
   eyebrow: string;
   summary: string;
   metrics: Metric[];
-  series: { name: string; values: number[] }[];
+  series: { name: string; unit?: string; values: number[] }[];
 };
 
 const resourceNames = ['solo-primary', 'clima-replica', 'imagens-drone', 'sensores-store', 'telemetria-stream'];
@@ -68,9 +76,14 @@ function metric(
   const rawBase = match ? Number(match[0]) : 1;
   const lowerValue = value.toLowerCase();
   const duration = lowerValue.match(/(\d+)m\s+(\d+)s/);
+  const unit = duration ? 's'
+    : value.startsWith('$') ? 'USD'
+    : value.match(/(?:%|ms| s|TB|GB\/s)$/)?.[0].trim()
+      ?? ({ qps: 'queries/sec', iops: 'IOPS', 'tokens-day': 'tokens' } as Record<string, string>)[id]
+      ?? 'count';
   const base = duration
     ? Number(duration[1]) * 60 + Number(duration[2])
-    : rawBase * (lowerValue.includes('m') && !lowerValue.includes('ms') ? 1_000_000 : lowerValue.includes('k') ? 1_000 : 1);
+    : rawBase * (lowerValue.endsWith('m') ? 1_000_000 : lowerValue.endsWith('k') ? 1_000 : 1);
   const seed = [...id].reduce((sum, character) => sum + character.charCodeAt(0), 0);
   const series = Array.from({ length: 24 }, (_, hour) => {
     const dailyCycle = Math.sin((hour / 24) * Math.PI * 2 - 1.3 + seed * 0.04) * 0.075;
@@ -78,14 +91,21 @@ function metric(
     const deterministicVariation = Math.sin(hour * 12.9898 + seed * 78.233) * 0.018;
     return Number(Math.max(0, base * (1 + dailyCycle + shortCycle + deterministicVariation)).toFixed(2));
   });
-  return { id, label, value, change, trend, description, resources, severity, action, series };
+  // The fixture literals above use US separators. Keep them out of the rendered model.
+  function localized(text: string) {
+    return text.replace(/(\d+)m (\d+)s/g, '$1 min $2 s')
+      .replace(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+/g, raw =>
+        Number(raw.replaceAll(',', '')).toLocaleString('pt-BR', { maximumFractionDigits: 8 }));
+  }
+  return { id, label, value: localized(value), unit, change: localized(change), trend, description,
+    resources: resources.map(resource => ({ ...resource, value: localized(resource.value) })), severity, action, series };
 }
 
 export const sections: SectionData[] = [
   {
-    id: 'database', title: 'Banco de dados', eyebrow: 'PLANO DE DADOS', summary: 'Desempenho de consultas e pressão de conexões',
+    id: 'database', title: 'Cloud SQL', eyebrow: 'PLANO DE DADOS', summary: 'Desempenho de consultas e pressão de conexões',
     metrics: [
-      metric('qps', 'Consultas / s', '2,418', '+8.4%', 'up', 'Consultas atendidas por segundo nas instâncias gerenciadas do banco de dados.', resourceBreakdown(['1,204 q/s', '612 q/s', '388 q/s', '142 q/s'], 'consultas/s')),
+      metric('qps', 'Consultas por segundo', '2,418', '+8.4%', 'up', 'Consultas atendidas por segundo nas instâncias gerenciadas do banco de dados.', resourceBreakdown(['1,204 q/s', '612 q/s', '388 q/s', '142 q/s'], 'consultas/s')),
       metric('connections', 'Conexões ativas', '684', '+12.1%', 'up', 'Conexões de clientes abertas no momento, comparadas à capacidade provisionada.', resourceBreakdown(['284 / 400', '176 / 300', '142 / 250', '82 / 150'], 'conexões', 0), 'warning', 'Revisar o pool de conexões'),
       metric('locks', 'Esperas de bloqueio', '14', '+3', 'up', 'Quantidade de esperas por bloqueio de linha no InnoDB, por intervalo.', resourceBreakdown(['8 esperas', '4 esperas', '2 esperas'], 'esperas de bloqueio')),
       metric('slow-queries', 'Consultas lentas', '27', '−6.2%', 'down', 'Consultas registradas com duração de pelo menos 500 ms nesta janela.', resourceBreakdown(['12 consultas', '8 consultas', '5 consultas', '2 consultas'], 'consultas lentas', 0), 'warning', 'Otimizar a consulta'),
@@ -94,8 +114,8 @@ export const sections: SectionData[] = [
       metric('replication', 'Atraso de replicação', '1.8 s', '+0.4 s', 'up', 'Atraso em relação ao primário nas réplicas de leitura entre regiões.', resourceBreakdown(['0.8 s', '1.8 s', '0.4 s'], 'segundos', 1), 'warning', 'Inspecionar a saúde das réplicas'),
     ],
     series: [
-      { name: 'Consultas / s', values: [1680, 1540, 1490, 1460, 1530, 1780, 2120, 2380, 2490, 2310, 2160, 2280, 2410, 2580, 2460, 2330, 2510, 2670, 2520, 2380, 2240, 2110, 1940, 1810] },
-      { name: 'Tempo médio de resposta (ms)', values: [39, 37, 38, 36, 38, 40, 44, 49, 53, 48, 43, 42, 45, 51, 47, 42, 46, 50, 45, 43, 41, 40, 39, 42] },
+      { name: 'Consultas por segundo', unit: 'queries/sec', values: [1680, 1540, 1490, 1460, 1530, 1780, 2120, 2380, 2490, 2310, 2160, 2280, 2410, 2580, 2460, 2330, 2510, 2670, 2520, 2380, 2240, 2110, 1940, 1810] },
+      { name: 'Tempo médio de resposta (ms)', unit: 'ms', values: [39, 37, 38, 36, 38, 40, 44, 49, 53, 48, 43, 42, 45, 51, 47, 42, 46, 50, 45, 43, 41, 40, 39, 42] },
     ],
   },
   {
@@ -108,8 +128,8 @@ export const sections: SectionData[] = [
       metric('uptime', 'Disponibilidade do serviço', '99.97%', '+0.02%', 'up', 'Disponibilidade medida nos serviços de nuvem monitorados.', resourceBreakdown(['99.99%', '99.96%', '99.94%', '99.99%'], 'disponibilidade')),
     ],
     series: [
-      { name: 'Utilização de CPU', values: [48, 45, 43, 44, 46, 52, 61, 69, 73, 70, 66, 68, 72, 75, 72, 69, 74, 78, 76, 71, 68, 62, 56, 51] },
-      { name: 'Utilização de memória', values: [62, 61, 60, 60, 61, 63, 66, 69, 73, 72, 71, 72, 74, 76, 74, 72, 74, 77, 75, 73, 72, 69, 66, 64] },
+      { name: 'Utilização de CPU', unit: '%', values: [48, 45, 43, 44, 46, 52, 61, 69, 73, 70, 66, 68, 72, 75, 72, 69, 74, 78, 76, 71, 68, 62, 56, 51] },
+      { name: 'Utilização de memória', unit: '%', values: [62, 61, 60, 60, 61, 63, 66, 69, 73, 72, 71, 72, 74, 76, 74, 72, 74, 77, 75, 73, 72, 69, 66, 64] },
     ],
   },
   {
@@ -128,27 +148,27 @@ export const sections: SectionData[] = [
     ],
   },
   {
-    id: 'processing', title: 'Processamento', eyebrow: 'ORQUESTRAÇÃO DE JOBS', summary: 'Profundidade da fila e saúde da execução',
+    id: 'processing', title: 'Processamento', eyebrow: 'ORQUESTRAÇÃO DE TAREFAS', summary: 'Profundidade da fila e saúde da execução',
     metrics: [
-      metric('queued', 'Jobs na fila', '1,284', '+14.2%', 'up', 'Jobs aguardando um worker ficar disponível.', resourceBreakdown(['482 jobs', '338 jobs', '276 jobs', '188 jobs'], 'na fila', 0), 'warning', 'Aumentar a capacidade de processamento'),
-      metric('running', 'Jobs em execução', '342', '+4.8%', 'up', 'Jobs em execução ativa nos pools de processamento.', resourceBreakdown(['128 jobs', '94 jobs', '72 jobs', '48 jobs'], 'em execução')),
+      metric('queued', 'Tarefas na fila', '1,284', '+14.2%', 'up', 'Tarefas que aguardam capacidade de processamento.', resourceBreakdown(['482 tarefas', '338 tarefas', '276 tarefas', '188 tarefas'], 'na fila', 0), 'warning', 'Aumentar a capacidade de processamento'),
+      metric('running', 'Tarefas em execução', '342', '+4.8%', 'up', 'Tarefas em execução nos grupos de processamento.', resourceBreakdown(['128 tarefas', '94 tarefas', '72 tarefas', '48 tarefas'], 'em execução')),
       metric('processing-time', 'Tempo médio de processamento', '3m 42s', '−8.1%', 'down', 'Tempo médio, em tempo real, do início até a conclusão com sucesso.', resourceBreakdown(['2m 48s', '3m 16s', '4m 22s', '4m 01s'], 'duração')),
-      metric('failures', 'Falhas de jobs', '23', '+9', 'up', 'Jobs com falha ou tempo esgotado na janela de análise atual.', resourceBreakdown(['12 falhas', '6 falhas', '3 falhas', '2 falhas'], 'falhas', 0), 'critical', 'Inspecionar execuções com falha'),
+      metric('failures', 'Falhas de tarefas', '23', '+9', 'up', 'Tarefas com falha ou tempo esgotado na janela de análise atual.', resourceBreakdown(['12 falhas', '6 falhas', '3 falhas', '2 falhas'], 'falhas', 0), 'critical', 'Inspecionar execuções com falha'),
     ],
     series: [
-      { name: 'Jobs concluídos / h', values: [486, 422, 390, 372, 401, 518, 642, 718, 746, 702, 664, 691, 724, 768, 741, 710, 756, 784, 762, 721, 682, 638, 590, 534] },
-      { name: 'Pools de processamento ativos', values: [242, 218, 204, 196, 214, 276, 332, 368, 384, 358, 336, 350, 368, 394, 380, 362, 386, 404, 390, 368, 346, 324, 298, 270] },
+      { name: 'Tarefas concluídas por hora', unit: 'jobs/h', values: [486, 422, 390, 372, 401, 518, 642, 718, 746, 702, 664, 691, 724, 768, 741, 710, 756, 784, 762, 721, 682, 638, 590, 534] },
+      { name: 'Grupos de processamento ativos', unit: 'pools', values: [242, 218, 204, 196, 214, 276, 332, 368, 384, 358, 336, 350, 368, 394, 380, 362, 386, 404, 390, 368, 346, 324, 298, 270] },
     ],
   },
   {
     id: 'tokens', title: 'Uso de tokens', eyebrow: 'OPERAÇÕES DE MODELO', summary: 'Volume de inferência, custos e limites',
     metrics: [
-      metric('tokens-day', 'Tokens / dia', '8.42M', '+18.6%', 'up', 'Tokens processados pelos endpoints de modelo gerenciados nesta janela.', resourceBreakdown(['3.82M', '2.16M', '1.42M', '1.02M'], 'tokens')),
-      metric('model-cost', 'Custo / modelo', '$1,284', '+7.4%', 'up', 'Custo estimado de inferência agrupado por família de modelos.', resourceBreakdown(['$642 · Gemini 1.5 Pro', '$318 · Gemini Flash', '$204 · Claude 3.5', '$120 · Embeddings'], 'USD')),
+      metric('tokens-day', 'Tokens por dia', '8.42M', '+18.6%', 'up', 'Tokens processados pelos endpoints de modelo gerenciados nesta janela.', resourceBreakdown(['3.82M', '2.16M', '1.42M', '1.02M'], 'tokens')),
+      metric('model-cost', 'Custo por modelo', '$1,284', '+7.4%', 'up', 'Custo estimado de inferência agrupado por família de modelos.', resourceBreakdown(['$642 · Gemini 1.5 Pro', '$318 · Gemini Flash', '$204 · Claude 3.5', '$120 · Embeddings'], 'USD')),
       metric('error-rate', 'Taxa de erro', '0.84%', '+0.21%', 'up', 'Requisições de inferência com falha em relação ao total de requisições.', resourceBreakdown(['1.2%', '0.8%', '0.4%', '0.3%'], 'taxa de erro', 0), 'warning', 'Revisar erros no ponto de acesso do modelo'),
       metric('rate-limits', 'Requisições limitadas', '128', '−12.4%', 'down', 'Requisições limitadas após atingir as cotas configuradas.', resourceBreakdown(['62 requisições', '34 requisições', '21 requisições', '11 requisições'], 'requisições')),
     ],
-    series: [{ name: 'Tokens (milhões)', values: [4.1, 3.8, 3.6, 3.5, 3.8, 4.4, 5.1, 6.2, 7.1, 6.8, 6.4, 6.9, 7.4, 8.2, 7.8, 7.6, 8.1, 8.6, 8.3, 7.9, 7.3, 6.8, 5.9, 5.0] }],
+    series: [{ name: 'Tokens (milhões)', unit: 'milhões de tokens', values: [4.1, 3.8, 3.6, 3.5, 3.8, 4.4, 5.1, 6.2, 7.1, 6.8, 6.4, 6.9, 7.4, 8.2, 7.8, 7.6, 8.1, 8.6, 8.3, 7.9, 7.3, 6.8, 5.9, 5.0] }],
   },
   {
     id: 'sla', title: 'Geral / SLA', eyebrow: 'CONFIABILIDADE DO SERVIÇO', summary: 'Disponibilidade, erros e crescimento',
@@ -159,8 +179,8 @@ export const sections: SectionData[] = [
       metric('growth', 'Tendência de crescimento', '+12.8%', '+1,6 p.p.', 'up', 'Variação do volume agregado de carga em relação ao período anterior.', resourceBreakdown(['+16.4%', '+12.8%', '+9.1%', '+7.6%'], 'crescimento')),
     ],
     series: [
-      { name: 'Disponibilidade (%)', values: [99.98, 99.99, 100, 99.98, 99.97, 99.96, 99.95, 99.94, 99.96, 99.98, 99.99, 99.97, 99.95, 99.94, 99.97, 99.98, 99.99, 99.97, 99.96, 99.98, 99.99, 100, 99.98, 99.97] },
-      { name: 'Índice de saúde da plataforma', values: [98.2, 98.4, 98.8, 98.5, 98.1, 97.8, 97.5, 97.2, 97.6, 98.1, 98.5, 98.2, 97.9, 97.6, 98.0, 98.3, 98.6, 98.2, 98.0, 98.3, 98.5, 98.8, 98.4, 98.1] },
+      { name: 'Disponibilidade (%)', unit: '%', values: [99.98, 99.99, 100, 99.98, 99.97, 99.96, 99.95, 99.94, 99.96, 99.98, 99.99, 99.97, 99.95, 99.94, 99.97, 99.98, 99.99, 99.97, 99.96, 99.98, 99.99, 100, 99.98, 99.97] },
+      { name: 'Índice de saúde da plataforma', unit: 'índice', values: [98.2, 98.4, 98.8, 98.5, 98.1, 97.8, 97.5, 97.2, 97.6, 98.1, 98.5, 98.2, 97.9, 97.6, 98.0, 98.3, 98.6, 98.2, 98.0, 98.3, 98.5, 98.8, 98.4, 98.1] },
     ],
   },
 ];

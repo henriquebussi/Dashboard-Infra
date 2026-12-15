@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any, List
 
 import pytest
@@ -19,9 +20,9 @@ class _FakeMonitoringClient:
     def __init__(self) -> None:
         self.requests: List[Any] = []
 
-    def list_time_series(self, request: Any) -> List[Any]:
+    def list_time_series(self, request: Any) -> SimpleNamespace:
         self.requests.append(request)
-        return []
+        return SimpleNamespace(pages=[])
 
 
 def test_query_metric_assigns_alignment_period(monkeypatch) -> None:
@@ -241,9 +242,9 @@ def test_cloudsql_latency_uses_nonempty_distribution_mean_in_ms(monkeypatch):
         {"interval": {"end_time": end}, "value": {"distribution_value": {"count": 4, "mean": 2500}}},
     ]
     client = Mock()
-    client.list_time_series.return_value = [
+    client.list_time_series.return_value.pages = [monitoring_v3.ListTimeSeriesResponse(time_series=[
         monitoring_v3.TimeSeries(value_type="DISTRIBUTION", points=samples),
-    ]
+    ])]
     service = GCPMonitoringService(project_id="test-project")
     monkeypatch.setattr(service, "_get_monitoring_client", lambda: client)
 
@@ -256,3 +257,18 @@ def test_cloudsql_latency_uses_nonempty_distribution_mean_in_ms(monkeypatch):
     assert request.aggregation.per_series_aligner.name == "ALIGN_DELTA"
     assert request.aggregation.cross_series_reducer.name == "REDUCE_SUM"
     assert [point.value for point in result[0].points] == [2.5]
+
+
+def test_query_metric_rejects_partial_time_series(monkeypatch):
+    from unittest.mock import Mock
+    from google.cloud import monitoring_v3
+
+    client = Mock()
+    client.list_time_series.return_value.pages = [
+        monitoring_v3.ListTimeSeriesResponse(),
+        monitoring_v3.ListTimeSeriesResponse(execution_errors=[{"code": 13, "message": "Partial"}]),
+    ]
+    service = GCPMonitoringService(project_id="test-project")
+    monkeypatch.setattr(service, "_get_monitoring_client", lambda: client)
+    with pytest.raises(GCPServiceError, match="partial time series"):
+        asyncio.run(service.query_metric("compute.googleapis.com/instance/cpu/utilization"))

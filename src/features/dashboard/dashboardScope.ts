@@ -41,16 +41,16 @@ export function getScopedSection(section: SectionData, service: string, scoped: 
     const matches = item.resources.filter((resource) => scopeNames.has(resource.name));
     const relevant =
       matches.length > 0 ? matches : item.resources.slice(0, Math.min(matchedResources.length, item.resources.length));
-    if (item.isLive) {
+    if (item.isLive || (!term && service === ALL_SERVICES) || item.value.includes(' min ')) {
       return { ...item, resources: relevant };
     }
     const ratio = relevant.length / Math.max(item.resources.length, 1);
-    const numeric = Number(item.value.replace(/[^0-9.]/g, ''));
+    const numeric = Number(item.value.replace(/[^0-9,]/g, '').replace(',', '.'));
     const dynamicValue =
       Number.isFinite(numeric) && numeric > 0 && relevant.length > 0
         ? item.value.replace(/[\d,.]+/, (raw) => {
             const computed = numeric * (0.56 + ratio * 0.44);
-            const decimals = raw.includes('.') ? (raw.split('.')[1]?.length ?? 0) : 0;
+            const decimals = raw.includes(',') ? (raw.split(',')[1]?.length ?? 0) : 0;
             return computed.toLocaleString('pt-BR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
           })
         : item.value;

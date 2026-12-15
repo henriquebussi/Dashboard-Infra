@@ -159,7 +159,7 @@ async def run_due(app):
                     raise RuntimeError("Integração GCP indisponível")
                 filters = DashboardFilterParams(period=config["period"], env=config["environment"])
                 payload = await service.get_overview_payload(filters)
-                if payload.data_source not in ("gcp", "cache"):
+                if payload.data_source not in ("gcp", "cache", "unavailable"):
                     raise RuntimeError("Dados reais indisponíveis")
                 content, media_type, filename = export_metrics_report(payload, config["format"])
                 await asyncio.to_thread(send_email, config["recipient"], content, media_type, filename)

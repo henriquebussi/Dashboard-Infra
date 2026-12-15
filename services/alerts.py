@@ -40,7 +40,7 @@ def evaluate_local_alerts(
     for name, config in thresholds().items():
         category, _, field = name.partition(".")
         reading = getattr(sections.get(category), field, None)
-        if not isinstance(reading, MetricReading) or not reading.available:
+        if not isinstance(reading, MetricReading) or not reading.available or reading.source not in ("gcp", "cache"):
             continue
         metric_id, action = actions.get(name, (name, "Verifique a métrica e os recursos afetados."))
         evaluated_status = config.evaluate(reading.current_value)

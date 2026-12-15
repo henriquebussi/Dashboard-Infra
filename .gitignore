@@ -8,6 +8,11 @@ lerna-debug.log*
 log.md
 /docs/
 
+# Artefatos gerados por auditorias de interface e testes de navegador
+/audit/
+/playwright-report/
+/test-results/
+
 # Material local de prompts e automação
 /prompts/
 /prompt-*.md

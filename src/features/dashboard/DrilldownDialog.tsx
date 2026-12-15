@@ -15,8 +15,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { formatSampleTime, periodNames, unitLabel } from './metricPresentation';
 import { CollectionStatus } from './CollectionStatus';
-import { ApexChart } from './ApexChart';
+import { MetricSeriesView } from './MetricSeriesView';
 import { getMetricHistory } from './metricHistory';
 import { SourceBadge } from './SourceDot';
 import type { Environment, Metric, Period } from './mock-data';
@@ -71,20 +72,7 @@ function periodToHours(period?: Period): number {
 }
 
 function formatLogTimestamp(ts: string | null): string {
-  if (!ts) return '—';
-  try {
-    const dt = new Date(ts);
-    if (Number.isNaN(dt.getTime())) return ts;
-    return dt.toLocaleString('pt-BR', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      day: '2-digit',
-      month: '2-digit',
-    });
-  } catch {
-    return ts;
-  }
+  return ts ? `${formatSampleTime(ts)} UTC` : '—';
 }
 
 export function DrilldownDialog({
@@ -92,7 +80,7 @@ export function DrilldownDialog({
   category = 'database',
   environment = 'Produção',
   period = '24h',
-  periodLabel = period,
+  periodLabel = periodNames[period],
   customPeriod = false,
   range,
   bucket,
@@ -124,7 +112,7 @@ export function DrilldownDialog({
   if (!metric) return null;
 
   const IconComponent = categoryIcons[category] ?? Database;
-  const severityLabel = metric.severity === 'critical' ? 'crítico' : 'atenção';
+  const severityLabel = metric.severity === 'critical' ? 'Crítico' : 'Atenção';
   const isAvailable = metric.available !== false;
   const history = getMetricHistory(metric, period, multiplier, range, bucket);
 
@@ -173,12 +161,12 @@ export function DrilldownDialog({
 
           <div className="mt-5 space-y-2">
             <div>
-              <span className="font-display text-[38px] font-bold leading-none tracking-[-.05em] text-foreground">
+              <span className="font-display break-words text-3xl sm:text-[38px] font-bold leading-none tracking-[-.05em] text-foreground">
                 {metric.value}
               </span>
               {metric.resourceHistoryOnly && <p className="mt-1 text-xs text-muted-foreground">Valor agregado do ambiente</p>}
               {isAvailable && <span className="mt-2 block text-xs text-muted-foreground">
-                {metric.change} vs. período anterior ({periodLabel})
+                {metric.change} em relação ao período anterior ({periodLabel})
               </span>}
             </div>
             {!isAvailable && metric.reason && (
@@ -200,13 +188,13 @@ export function DrilldownDialog({
         </div>
 
         <section aria-labelledby="metric-history-title" className="min-w-0 border-b border-border px-4 py-4 sm:px-6">
-          <h3 id="metric-history-title" className="text-sm font-semibold">Histórico da estatística</h3>
+          <h3 id="metric-history-title" className="text-sm font-semibold">Histórico do indicador</h3>
           <p className="mt-1 text-xs text-muted-foreground">
-            {[environment, periodLabel, metric.unit, history?.timestamps && 'UTC'].filter(Boolean).join(' · ')}
+            {[environment, periodLabel, metric.unit && unitLabel(metric.unit), history?.timestamps && 'UTC'].filter(Boolean).join(' · ')}
             {metric.resourceHistoryOnly && ` · ${history?.series.length === 1 ? history.series[0].name : 'Recursos da busca'}`}
           </p>
           {history ? <div className="mt-3 min-w-0" data-testid="metric-history">
-            <ApexChart {...history} zoomable={history.labels.length > 1} />
+            <MetricSeriesView {...history} zoomable={history.labels.length > 1} />
           </div> : <p className="mt-3 text-sm text-muted-foreground">Sem amostras para este filtro.</p>}
         </section>
 
@@ -221,19 +209,19 @@ export function DrilldownDialog({
               {isDatabase && (
                 <TabsTrigger value="slow_queries" className="gap-1.5 text-xs font-semibold data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm">
                   <Database className="h-3.5 w-3.5" />
-                  Consultas Lentas
+                  Consultas lentas
                 </TabsTrigger>
               )}
               {isTokens && (
                 <TabsTrigger value="token_usage" className="gap-1.5 text-xs font-semibold data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm">
                   <BrainCircuit className="h-3.5 w-3.5" />
-                  Uso de Tokens
+                  Uso de tokens
                 </TabsTrigger>
               )}
               {isSla && (
                 <TabsTrigger value="error_logs" className="gap-1.5 text-xs font-semibold data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm">
                   <FileText className="h-3.5 w-3.5" />
-                  Logs de Erro (Cloud Logging)
+                  Registros de erro
                 </TabsTrigger>
               )}
             </TabsList>
@@ -244,7 +232,7 @@ export function DrilldownDialog({
             <TabsContent value="resources" className="mt-4 focus-visible:outline-none">
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-[11px] font-bold uppercase tracking-[.12em] text-muted-foreground">
-                  Recursos Monitorados
+                  Recursos monitorados
                 </h3>
                 <span className="font-mono text-[10px] text-muted-foreground">
                   {metric.resources.length} instâncias
@@ -323,8 +311,8 @@ export function DrilldownDialog({
                       Consultas Cloud SQL (≥ 500 ms)
                     </h3>
                     {slowQueriesResult.data?.capped && (
-                      <Badge className="border-warning/30 bg-warning/10 text-[9px] font-bold text-warning">
-                        Amostra Bounded (50 registros)
+                      <Badge className="border-warning/30 bg-warning/10 text-xs font-medium text-warning">
+                        Amostra limitada a 50 registros
                       </Badge>
                     )}
                   </div>
@@ -335,7 +323,7 @@ export function DrilldownDialog({
 
                 {(slowQueriesResult.loading || slowQueriesResult.stale || slowQueriesResult.error) && (
                   <div className="mb-3">
-                    <CollectionStatus {...slowQueriesResult} hasData={Boolean(slowQueriesResult.data)} detail={slowQueriesResult.error?.message} />
+                    <CollectionStatus {...slowQueriesResult} hasData={Boolean(slowQueriesResult.data)} />
                   </div>
                 )}
                 {slowQueriesResult.data && slowQueriesResult.data.entries.length > 0 ? (
@@ -357,7 +345,7 @@ export function DrilldownDialog({
                               {formatLogTimestamp(item.timestamp)}
                             </td>
                             <td className="whitespace-nowrap px-3 py-2 font-mono font-semibold text-danger">
-                              {item.duration_ms !== null ? `${item.duration_ms} ms` : '—'}
+                              {item.duration_ms !== null ? `${item.duration_ms.toLocaleString('pt-BR')} ms` : '—'}
                             </td>
                             <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-muted-foreground">
                               {item.database_id ?? 'default'}
@@ -372,7 +360,7 @@ export function DrilldownDialog({
                   </div>
                 ) : slowQueriesResult.data && (
                   <div className="rounded-lg border border-dashed border-border bg-card p-6 text-center text-xs text-muted-foreground">
-                    Nenhuma consulta lenta identificada nos logs do Cloud SQL na janela selecionada ({period}).
+                    Nenhuma consulta lenta identificada nos logs do Cloud SQL na janela selecionada ({periodLabel}).
                   </div>
                 )}
               </TabsContent>
@@ -384,11 +372,11 @@ export function DrilldownDialog({
                 <div className="mb-3 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <h3 className="text-[11px] font-bold uppercase tracking-[.12em] text-muted-foreground">
-                      Consumo de Tokens & Predições
+                      Consumo de tokens e predições
                     </h3>
                     {(tokenUsageResult.data?.capped || tokenUsageResult.data?.estimated) && (
-                      <Badge className="border-warning/30 bg-warning/10 text-[9px] font-bold text-warning">
-                        Amostra Bounded
+                      <Badge className="border-warning/30 bg-warning/10 text-xs font-medium text-warning">
+                        {tokenUsageResult.data.estimated ? 'Estimativa' : 'Amostra limitada'}
                       </Badge>
                     )}
                   </div>
@@ -399,7 +387,7 @@ export function DrilldownDialog({
 
                 {(tokenUsageResult.loading || tokenUsageResult.stale || tokenUsageResult.error) && (
                   <div className="mb-3">
-                    <CollectionStatus {...tokenUsageResult} hasData={Boolean(tokenUsageResult.data)} detail={tokenUsageResult.error?.message} />
+                    <CollectionStatus {...tokenUsageResult} hasData={Boolean(tokenUsageResult.data)} />
                   </div>
                 )}
                 {tokenUsageResult.data && tokenUsageResult.data.entries.length > 0 ? (
@@ -409,7 +397,7 @@ export function DrilldownDialog({
                       <thead className="sticky top-0 border-b border-border bg-card text-[10px] uppercase tracking-wider text-muted-foreground">
                         <tr>
                           <th className="px-3 py-2">Horário</th>
-                          <th className="px-3 py-2">Modelo / Endpoint</th>
+                          <th className="px-3 py-2">Modelo ou endpoint</th>
                           <th className="px-3 py-2">Severidade</th>
                           <th className="px-3 py-2">Detalhes</th>
                         </tr>
@@ -450,11 +438,11 @@ export function DrilldownDialog({
                 <div className="mb-3 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <h3 className="text-[11px] font-bold uppercase tracking-[.12em] text-muted-foreground">
-                      Stream de Logs de Erro (severity &gt;= ERROR)
+                      Cloud Logging · gravidade ERROR ou superior
                     </h3>
                     {(gcpErrorsResult.data?.capped || gcpErrorsResult.data?.estimated) && (
-                      <Badge className="border-warning/30 bg-warning/10 text-[9px] font-bold text-warning">
-                        Estimated / Limite de Logs Atingido
+                      <Badge className="border-warning/30 bg-warning/10 text-xs font-medium text-warning">
+                        {gcpErrorsResult.data.estimated ? 'Estimativa' : 'Limite de registros atingido'}
                       </Badge>
                     )}
                   </div>
@@ -465,7 +453,7 @@ export function DrilldownDialog({
 
                 {(gcpErrorsResult.loading || gcpErrorsResult.stale || gcpErrorsResult.error) && (
                   <div className="mb-3">
-                    <CollectionStatus {...gcpErrorsResult} hasData={Boolean(gcpErrorsResult.data)} detail={gcpErrorsResult.error?.message} />
+                    <CollectionStatus {...gcpErrorsResult} hasData={Boolean(gcpErrorsResult.data)} />
                   </div>
                 )}
                 {gcpErrorsResult.data && gcpErrorsResult.data.entries.length > 0 ? (
@@ -495,7 +483,7 @@ export function DrilldownDialog({
                   </div>
                 ) : gcpErrorsResult.data && (
                   <div className="rounded-lg border border-dashed border-border bg-card p-6 text-center text-xs text-muted-foreground">
-                    Nenhum log com severidade ERROR ou superior registrado nesta janela ({period}).
+                    Nenhum log com severidade ERROR ou superior registrado nesta janela ({periodLabel}).
                   </div>
                 )}
               </TabsContent>

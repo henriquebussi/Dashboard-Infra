@@ -8,10 +8,12 @@ import type { Metric } from './mock-data';
 
 type Alert = Metric & { section: string; sectionId: string };
 
-export function HeaderActions({user, initials, alerts, scope, onSelect, onSignOut}: {
+export function HeaderActions({user, initials, alerts, alertsUnavailable, alertsStale, scope, onSelect, onSignOut}: {
   user: AuthUser | null;
   initials: string;
   alerts: Alert[];
+  alertsUnavailable: boolean;
+  alertsStale: boolean;
   scope: string;
   onSelect: (alert: Alert) => void;
   onSignOut: () => void;
@@ -39,7 +41,7 @@ export function HeaderActions({user, initials, alerts, scope, onSelect, onSignOu
   }, [openPanel]);
 
   const panel = 'absolute right-0 top-full z-50 mt-2 max-h-[65dvh] w-[min(22rem,100%)] overflow-auto overscroll-contain sm:w-[22rem] rounded-lg border border-border bg-card p-4 shadow-lg';
-  return <div ref={actions} className="flex items-center gap-1 sm:relative sm:gap-2.5" onKeyDown={event => {
+  return <div ref={actions} className="flex items-center gap-1 max-[359px]:gap-0 max-[359px]:[&>button]:size-8 sm:relative sm:gap-2.5" onKeyDown={event => {
     if (event.key !== 'Escape' || !openPanel) return;
     actions.current?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.focus();
     setOpenPanel(null);
@@ -58,15 +60,19 @@ export function HeaderActions({user, initials, alerts, scope, onSelect, onSignOu
         <Button variant="ghost" size="icon" data-testid="button-notifications"
           aria-expanded={notificationsOpen} aria-controls={notificationId}
           onClick={() => setOpenPanel(notificationsOpen ? null : 'notifications')}
-          aria-label={`Notificações · ${alerts.length} alertas ativos`}
+          aria-label={alertsUnavailable ? 'Notificações · Sem cobertura'
+            : `Notificações · ${alerts.length} ${alerts.length === 1 ? 'alerta ativo' : 'alertas ativos'} no ambiente`}
           className="relative h-9 w-9 text-muted-foreground hover:bg-muted">
           <Bell className="h-[17px] w-[17px]" aria-hidden="true" />
           {alerts.length > 0 && <span className="absolute right-1 top-0 rounded-full bg-primary px-1 text-[9px] text-primary-foreground">{alerts.length}</span>}
         </Button>
       <section id={notificationId} hidden={!notificationsOpen} className={panel}>
         <h2 className="font-semibold text-foreground">Notificações</h2>
-        <p className="mb-2 text-xs text-muted-foreground">Alertas ativos · {scope}</p>
-        {!alerts.length && <p className="text-sm text-muted-foreground">Nenhum alerta ativo no escopo atual.</p>}
+        <p className="mb-2 text-xs text-muted-foreground">Alertas do ambiente · {scope}</p>
+        {alertsStale && <p role="status" className="text-sm text-warning">Exibindo alertas do último resumo disponível.</p>}
+        {!alerts.length && <p className="text-sm text-muted-foreground">
+          {alertsUnavailable ? 'Sem cobertura para avaliar alertas.' : 'Nenhum alerta ativo nas leituras do ambiente.'}
+        </p>}
         <ul className="divide-y divide-border">
           {alerts.map(alert => <li key={`${alert.sectionId}.${alert.id}`}>
             <button type="button" className="w-full rounded-md p-3 text-left text-sm hover:bg-muted"
@@ -81,11 +87,11 @@ export function HeaderActions({user, initials, alerts, scope, onSelect, onSignOu
         </ul>
       </section>
     <span className="hidden h-7 w-px bg-muted sm:block" />
-        {user && <><button type="button" aria-label="Abrir perfil" aria-expanded={profileOpen} aria-controls={profileId}
+        {user && <><button type="button" aria-label={`${initials} · Abrir perfil`} aria-expanded={profileOpen} aria-controls={profileId}
           onClick={() => setOpenPanel(profileOpen ? null : 'profile')}
           data-testid="text-team-avatar"
           className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-accent text-[10px] font-bold tracking-wide text-primary hover:bg-accent">
-          {initials}
+          <span aria-hidden="true">{initials}</span>
         </button>
       <section id={profileId} hidden={!profileOpen} className={panel}>
         <h2 className="mb-3 font-semibold text-foreground">Meu perfil</h2>

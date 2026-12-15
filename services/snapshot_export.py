@@ -3,8 +3,8 @@ from io import BytesIO, StringIO
 
 from openpyxl import Workbook
 from openpyxl.chart import LineChart, Reference
-from openpyxl.styles import Font, PatternFill
-from reportlab.pdfgen.canvas import Canvas
+from openpyxl.styles import Alignment, Font, PatternFill
+from services.pdf_report import snapshot_pdf
 
 from schemas import DashboardSnapshot
 
@@ -20,19 +20,20 @@ def render_snapshot(snapshot: DashboardSnapshot, fmt: str):
     if fmt == "csv":
         stream = StringIO(newline="")
         writer = csv.writer(stream)
-        writer.writerow(["Área", "Filtros", "Estatística", "Valor atual", "Unidade", "Origem", "Amostra", "Valor da amostra"])
+        writer.writerow(["Área", "Filtros", "Estatística", "Valor atual", "Unidade", "Origem", "Amostra", "Valor da amostra", "Contexto"])
         for stat in snapshot.statistics:
             for point in stat.points or [None]:
                 writer.writerow(map(safe_text, [snapshot.title, snapshot.scope, stat.name, stat.value, stat.unit,
-                                                 stat.source, point.label if point else "", point.value if point else ""]))
+                                                 stat.source, point.label if point else "", point.value if point else "",
+                                                 stat.context]))
         return stream.getvalue().encode("utf-8-sig"), "text/csv"
     if fmt == "xlsx":
         book = Workbook()
         book.remove(book.active)
         for index, stat in enumerate(snapshot.statistics, 1):
             sheet = book.create_sheet(str(index))
-            for row in [[snapshot.title, snapshot.scope], ["Estatística", "Valor atual", "Unidade", "Origem"],
-                        [stat.name, stat.value, stat.unit, stat.source], ["Amostra", "Valor"]]:
+            for row in [[snapshot.title, snapshot.scope], ["Estatística", "Valor atual", "Unidade", "Origem", "Contexto"],
+                        [stat.name, stat.value, stat.unit, stat.source, stat.context], ["Amostra", "Valor"]]:
                 sheet.append(list(map(safe_text, row)))
             for point in stat.points:
                 sheet.append([safe_text(point.label), point.value])
@@ -47,7 +48,15 @@ def render_snapshot(snapshot: DashboardSnapshot, fmt: str):
                     for cell in row:
                         cell.fill = PatternFill("solid", fgColor="F5F8F6")
             sheet.column_dimensions["A"].width = 38
-            sheet.column_dimensions["B"].width = 36
+            sheet.column_dimensions["B"].width = 65
+            sheet.column_dimensions["E"].width = 65
+            sheet["B1"].alignment = Alignment(wrap_text=True)
+            sheet["E3"].alignment = Alignment(wrap_text=True)
+            if stat.context:
+                sheet.row_dimensions[3].height = 15 * ((len(stat.context) + 54) // 55)
+            sheet.row_dimensions[1].height = 15 * sum(
+                max(1, (len(line) + 59) // 60) for line in snapshot.scope.splitlines() or [""]
+            )
             if stat.points:
                 chart = LineChart()
                 chart.title = stat.name
@@ -59,47 +68,4 @@ def render_snapshot(snapshot: DashboardSnapshot, fmt: str):
         book.save(buffer)
         return buffer.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-    pdf = Canvas(buffer)
-    for stat in snapshot.statistics:
-        def heading():
-            pdf.setFillColor("#eaf3ed")
-            pdf.roundRect(30, 767, 550, 53, 8, fill=1, stroke=0)
-            pdf.setFillColor("#286b4c")
-            pdf.setFont("Helvetica-Bold", 15)
-            for y, line in [(800, snapshot.title), (780, snapshot.scope), (750, stat.name),
-                            (730, f"{stat.value}   |   {stat.unit}   |   {stat.source}")]:
-                pdf.drawString(40, y, line)
-                pdf.setFont("Helvetica", 10)
-            pdf.setStrokeColor("#286b4c")
-            pdf.setLineWidth(1.5)
-        heading()
-        values = [point.value for point in stat.points]
-        if values:
-            low, high = min(values), max(values)
-            path = pdf.beginPath()
-            for i, value in enumerate(values):
-                x = 45 + 490 * i / max(1, len(values) - 1)
-                y = 585 + 100 * (value - low) / (high - low or 1)
-                if i == 0:
-                    path.moveTo(x, y)
-                    pdf.circle(x, y, 1.5, fill=1)
-                else:
-                    path.lineTo(x, y)
-            pdf.drawPath(path)
-            pdf.drawString(40, 560, f"{stat.points[0].label}  -  {stat.points[-1].label}     Min: {low:g}   Max: {high:g}")
-        y = 530
-        for point in stat.points:
-            if y < 45:
-                pdf.showPage()
-                heading()
-                y = 700
-            if y % 32 < 16:
-                pdf.setFillColor("#f0f6f2")
-                pdf.rect(35, y - 4, 540, 16, fill=1, stroke=0)
-            pdf.setFillColor("#203329")
-            pdf.drawString(40, y, point.label)
-            pdf.drawString(315, y, str(point.value))
-            y -= 16
-        pdf.showPage()
-    pdf.save()
-    return buffer.getvalue(), "application/pdf"
+    return snapshot_pdf(snapshot), "application/pdf"

@@ -31,17 +31,17 @@ export function getMetricHistory(metric: Metric, period: Period, multiplier: num
     return {
       timestamps,
       labels: timestamps.map(time => new Date(time).toISOString()),
-      series: timed.map(({ name, points }) => ({ name, values: timestamps.map(time => points.get(time) ?? null) })),
+      series: timed.map(({ name, points }) => ({ name, unit: metric.unit, values: timestamps.map(time => points.get(time) ?? null) })),
     };
   }
   if (metric.available === false || !metric.series.length || metric.resourceHistoryOnly) return null;
   if (!metric.isLive || (metric.source === 'demo' && !metric.timestamps?.length)) {
     const { labels, values } = generateHourlySeries(period, metric.series.map(value => value * multiplier), range, bucket);
-    return { labels, series: [{ name: metric.label, values }] };
+    return { labels, series: [{ name: metric.label, unit: metric.unit, values }] };
   }
   if (range || metric.timestamps?.length) return null;
   return {
     labels: metric.series.map((_, index) => String(index + 1)),
-    series: [{ name: metric.label, values: metric.series }],
+    series: [{ name: metric.label, unit: metric.unit, values: metric.series }],
   };
 }

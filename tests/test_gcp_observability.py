@@ -98,11 +98,14 @@ def test_consolidation_uses_simultaneous_peaks_and_weighted_rates():
     result = asyncio.run(collect(run, START, END, "project-mapped", None, []))
     assert result.total.traffic.requests == 40
     assert result.total.traffic.peak_per_minute == 32
-    assert result.total.traffic.mean_per_minute == 40 / 60
+    assert result.total.traffic.mean_per_minute == 40 / 2
+    assert result.total.traffic.observed_minutes == 2
+    assert result.total.traffic.classified_requests == 40
     assert result.total.traffic.rate_4xx == 50
     assert result.total.traffic.rate_5xx == 5
     assert result.total.availability.percent == 0
     assert result.total.availability.probes == 2
+    assert result.total.availability.observed_checks == 1
     assert result.services[0].availability.state == "no_data"
     assert result.services[1].availability.state == "observed"
 
@@ -117,13 +120,17 @@ def test_history_requires_equivalent_observed_windows_and_zero_denominator_is_ab
     for trend in trend_stats(long_history, END):
         assert trend.current - trend.previous == trend.days ** 2
         assert trend.percent == 100 * trend.days ** 2 / trend.previous
+    del long_history[END - timedelta(days=3)]
+    short = trend_stats(long_history, END)[0]
+    assert short.state == "no_data"
+    assert short.observed_days == 13
 
 
 def test_total_survives_missing_response_class_and_measured_zero_is_preserved():
-    unknown = traffic_stats({(END, ""): 5}, 60)
+    unknown = traffic_stats({(END, ""): 5})
     assert unknown.requests == 5
     assert unknown.errors_4xx is None and unknown.rate_5xx is None
-    measured_zero = traffic_stats({(END, "2xx"): 0}, 60)
+    measured_zero = traffic_stats({(END, "2xx"): 0})
     assert measured_zero.requests == measured_zero.errors_4xx == measured_zero.peak_per_minute == 0
     assert measured_zero.rate_4xx is None
 
@@ -169,3 +176,12 @@ def test_observability_route_passes_environment_and_exact_window(monkeypatch):
     service.assert_awaited_once_with(Environment.STAGING, TimePeriod.CUSTOM, START, END)
     assert response.json()["total"]["traffic"]["requests"] is None
     assert response.json()["total"]["availability"]["state"] == "not_monitored"
+
+
+def test_traffic_counts_accept_numeric_classes_without_treating_gaps_as_zero():
+    data = traffic_stats({(START, "200"): 96, (END, "400"): 3, (END, "5xx"): 1})
+    assert (data.errors_4xx, data.errors_5xx, data.rate_4xx, data.rate_5xx) == (3, 1, 3, 1)
+    assert data.mean_per_minute == 50
+    assert data.peak_per_minute == 96
+    assert data.observed_minutes == 2
+    assert data.last_sample_at == END

@@ -27,8 +27,9 @@ function text(tree) {
   if (!tree || typeof tree !== 'object') return tree == null ? '' : String(tree);
   return text(tree.props.children);
 }
-test('four technical sources preserve existing dashboard IDs without copying GCP tokens to local', () => {
-  assert.equal(sources.metricSources.length, 4);
+test('technical sources preserve existing dashboard IDs without copying GCP tokens to local', () => {
+  assert.deepEqual(Array.from(sources.metricSources, s => s.id),
+    ['internal-server', 'qdrant', 'gcp', 'local-tokens', 'aws']);
   const gcp = sources.metricSources.find(s => s.id === 'gcp');
   const expected = Object.entries(overview.METRIC_KEYS).flatMap(([section, fields]) => Object.values(fields).map(f => `${section}.${f}`));
   assert.equal(JSON.stringify(gcp.metrics), JSON.stringify(expected));
@@ -38,7 +39,7 @@ test('four technical sources preserve existing dashboard IDs without copying GCP
 });
 test('inventory exposes absent collectors and never claims a real read', () => {
   const result = text(component.MetricSourceOverview());
-  for (const name of ['Qdrant', 'Google Cloud Platform (GCP)', 'Servidor Interno', 'Tokens Locais']) assert.ok(result.includes(name));
+  for (const name of ['Qdrant', 'Google Cloud Platform (GCP)', 'Servidor Interno', 'Fatec Pompeia', 'Tokens Locais', 'AWS', 'Sem integração']) assert.ok(result.includes(name));
   assert.match(result, /acesso real não confirmado/);
   assert.match(result, /não implica disponibilidade/);
   assert.match(result, /não medem CPU, RAM ou disco/);
@@ -48,5 +49,5 @@ test('source inventory is additive and limited to Real mode', () => {
   const page = fs.readFileSync('src/pages/dashboard.tsx', 'utf8');
   const diagnostics = page.match(/\{realMode && !qdrantArea && \(\s*<section aria-labelledby="diagnostics-heading"[\s\S]*?<\/section>/)?.[0] ?? "";
   assert.ok(diagnostics.includes("<MetricSourceOverview />"));
-  assert.match(diagnostics, /<MetricExplorer\s+env=\{backendEnv\}[^>]*onSamples=\{recordMonitoringSamples\}/);
+  assert.match(diagnostics, /<MetricExplorer\s+env=\{backendEnv\}[^>]*period=\{period\}[^>]*range=\{range\}/);
 });

@@ -8,7 +8,7 @@ import { getMetricHistory } from './metricHistory';
 import type { CalendarRange } from '@/lib/calendarRange';
 import type { Bucket } from '@/lib/api';
 import { SourceBadge, type DataSource } from './SourceDot';
-import { formatSampleTime } from './metricPresentation';
+import { formatSampleTime, periodNames } from './metricPresentation';
 
 type Props = {
   metric: Metric;
@@ -22,7 +22,7 @@ type Props = {
   refreshFailed?: boolean;
 };
 
-export function MetricCard({ metric, period, range, bucket, periodLabel = period, multiplier, onSelect, dataSource, refreshFailed }: Props) {
+export function MetricCard({ metric, period, range, bucket, periodLabel = periodNames[period], multiplier, onSelect, dataSource, refreshFailed }: Props) {
   const isAvailable = metric.available !== false;
   const resolvedSource: DataSource = metric.source ?? dataSource ?? (metric.isLive ? 'gcp' : 'mock');
 
@@ -34,7 +34,7 @@ export function MetricCard({ metric, period, range, bucket, periodLabel = period
   const lastSample = Number.isFinite(latest) ? new Date(latest).toISOString() : null;
 
   const TrendIcon = metric.trend === 'up' ? ArrowUpRight : metric.trend === 'down' ? ArrowDownRight : Minus;
-  const severityLabel = metric.severity === 'critical' ? 'crítico' : 'atenção';
+  const severityLabel = metric.severity === 'critical' ? 'Crítico' : 'Atenção';
 
   return (
     <Card className="group overflow-hidden rounded-lg border-border bg-card shadow-none">
@@ -46,7 +46,7 @@ export function MetricCard({ metric, period, range, bucket, periodLabel = period
           className="w-full text-left motion-safe:transition-colors motion-safe:duration-100 hover:bg-muted/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
         >
           <div className="flex min-h-29 flex-col justify-between p-4 pb-2">
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <span className="min-w-0 break-words text-sm font-semibold text-foreground">
                 {metric.label}
               </span>
@@ -76,11 +76,11 @@ export function MetricCard({ metric, period, range, bucket, periodLabel = period
                   </Tooltip>
                 )}
 
-                {isAvailable && <SourceBadge provider={metric.provider} source={resolvedSource} />}
+                <SourceBadge provider={metric.provider} source={isAvailable ? resolvedSource : 'unavailable'} />
               </div>
             </div>
 
-            <div className="mt-4 flex items-end justify-between gap-2">
+            <div className="mt-4 flex flex-wrap items-end justify-between gap-2">
               <div>
                 <div
                   className={`text-2xl font-semibold tabular-nums leading-tight tracking-tight ${
@@ -103,7 +103,8 @@ export function MetricCard({ metric, period, range, bucket, periodLabel = period
                   >
                     <TrendIcon aria-hidden="true" className="h-3 w-3" />
                     {metric.change}
-                    <span className="font-sans font-normal text-muted-foreground">vs. período anterior</span>
+                    {metric.change !== 'Sem base de comparação' && metric.change !== '—' &&
+                      <span className="font-sans font-normal text-muted-foreground">em relação ao período anterior</span>}
                   </div>
                 ) : null}
               </div>
@@ -115,13 +116,24 @@ export function MetricCard({ metric, period, range, bucket, periodLabel = period
         </button>
         <div className="space-y-1 border-t border-border px-4 py-2.5 text-xs leading-relaxed text-muted-foreground">
           <p>
-            Período {periodLabel}
+            {metric.monitoredService && `${metric.monitoredService} · `}
+            {metric.windowStart && metric.windowEnd
+              ? `${formatSampleTime(metric.windowStart)} a ${formatSampleTime(metric.windowEnd)} UTC`
+              : `Período ${periodLabel}`}
             {metric.resourceHistoryOnly && ' · Valor agregado, gráfico por recurso'}
             {isAvailable && lastSample && <> · Última amostra{' '}
               <time dateTime={lastSample}>{formatSampleTime(lastSample)}</time> UTC
             </>}
             {isAvailable && refreshFailed && <span className="font-medium text-warning"> · Dados desatualizados</span>}
           </p>
+          {metric.metricType && <p className="break-all">Cloud Monitoring · {metric.metricType}</p>}
+          {metric.observedBuckets !== undefined && <p>
+            Cobertura · {metric.observedBuckets} intervalos observados
+            {metric.sampleCount !== undefined && ` · ${metric.sampleCount.toLocaleString('pt-BR')} consultas`}
+          </p>}
+          {metric.collectedAt && <p>Coleta do indicador{' '}
+            <time dateTime={metric.collectedAt}>{formatSampleTime(metric.collectedAt)}</time> UTC
+          </p>}
           <p>{metric.reason && (!isAvailable || resolvedSource === 'estimated' || metric.id === 'slow-queries') ? metric.reason : metric.description}</p>
         </div>
       </CardContent>
